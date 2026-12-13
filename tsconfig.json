@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/kernel" },
+    { "path": "packages/contracts" },
+    { "path": "packages/db" },
+    { "path": "packages/modules" },
+    { "path": "apps/api" },
+    { "path": "apps/worker" }
+  ]
+}

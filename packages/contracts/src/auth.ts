@@ -1,0 +1,43 @@
+import { z } from 'zod';
+import { Locale, Uuid } from './common';
+
+export const DeviceInfo = z.strictObject({
+  uid: z.string().min(8).max(128),
+  platform: z.enum(['IOS', 'ANDROID', 'WEB', 'POS']),
+  appVersion: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
+  pushToken: z.string().max(4096).optional(),
+});
+export type DeviceInfo = z.infer<typeof DeviceInfo>;
+
+export const LoginBody = z.strictObject({
+  identifier: z.string().trim().min(3).max(254).describe('E-mail ou téléphone au format international'),
+  password: z.string().min(1).max(256),
+  companyId: Uuid.optional(),
+  mfaCode: z.string().regex(/^\d{6}$/).optional(),
+  device: DeviceInfo.optional(),
+});
+export type LoginBody = z.infer<typeof LoginBody>;
+
+export const RefreshBody = z.strictObject({
+  refreshToken: z.string().min(32).max(256).optional().describe('Absent pour l’ERP et la boutique : lu dans le cookie HttpOnly'),
+});
+export type RefreshBody = z.infer<typeof RefreshBody>;
+
+export const TokenResponse = z.object({
+  tokenType: z.literal('Bearer'),
+  accessToken: z.string(),
+  expiresIn: z.number().int().describe('Durée de vie du jeton d’accès, en secondes'),
+  refreshToken: z.string().optional().describe('Renvoyé uniquement aux applications installées (caisse, mobile)'),
+  user: z.object({ id: Uuid, locale: Locale }),
+  company: z.object({ id: Uuid, code: z.string(), name: z.string() }),
+});
+export type TokenResponse = z.infer<typeof TokenResponse>;
+
+export const MeResponse = z.object({
+  userId: Uuid,
+  companyId: Uuid,
+  audience: z.enum(['ERP', 'POS', 'MOBILE', 'WEB']),
+  permissions: z.array(z.string()),
+  branchScope: z.union([z.literal('*'), z.array(Uuid)]),
+});
+export type MeResponse = z.infer<typeof MeResponse>;

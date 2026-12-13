@@ -1,0 +1,33 @@
+# Environnement de DÉVELOPPEMENT du backend.
+# La base (PostgreSQL 18 + PostGIS + PgBouncer) est fournie par ../database/docker-compose.yml.
+#
+# Deux instances Redis distinctes, comme en production :
+#   - cache  : éviction LRU autorisée, aucune persistance (perdre une clé est sans conséquence) ;
+#   - queues : AUCUNE éviction, persistance AOF (un job n'est jamais évincé).
+services:
+  redis-cache:
+    image: redis:7.4-alpine
+    container_name: erp-redis-cache
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${REDIS_CACHE_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  redis-queues:
+    image: redis:7.4-alpine
+    container_name: erp-redis-queues
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis-queues:/data
+    ports:
+      - "127.0.0.1:${REDIS_QUEUE_PORT:-6381}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  redis-queues:

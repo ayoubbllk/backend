@@ -1,0 +1,11 @@
+{
+  "name": "@erp/kernel",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "dependencies": {
+    "decimal.js": "10.6.0",
+    "uuid": "11.1.1"
+  }
+}

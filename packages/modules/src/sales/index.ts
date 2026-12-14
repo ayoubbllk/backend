@@ -1,5 +1,6 @@
 export { SalesModule } from './sales.module';
 export { ExpirePendingOrders } from './application/expire-pending-orders';
+export { CustomerAccount } from './application/customer-account';
 export {
   SalesApi,
   type LedgerEntry,

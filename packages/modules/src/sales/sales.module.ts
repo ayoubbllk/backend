@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { InventoryModule } from '../inventory';
+import { CustomerAccount } from './application/customer-account';
 import { Customers } from './application/customers';
 import { ExpirePendingOrders } from './application/expire-pending-orders';
 import { OrderQueries } from './application/order-queries';
@@ -10,7 +11,7 @@ import { ErpSalesController } from './interface/sales.controller';
 @Module({
   imports: [InventoryModule],
   controllers: [ErpSalesController],
-  providers: [SalesApi, Customers, OrderQueries, ExpirePendingOrders],
-  exports: [SalesApi, ExpirePendingOrders],
+  providers: [SalesApi, Customers, OrderQueries, ExpirePendingOrders, CustomerAccount],
+  exports: [SalesApi, ExpirePendingOrders, CustomerAccount],
 })
 export class SalesModule {}

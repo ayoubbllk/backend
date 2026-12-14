@@ -3,7 +3,7 @@ import { AppError, type Audience, type Locale, newId } from '@erp/kernel';
 import type { DB } from '@erp/db';
 import { sql, type Transaction } from 'kysely';
 import { type TraceInfo, UnitOfWork } from '../../platform';
-import { IDENTITY_OPTIONS, type IdentityOptions, ROLE_AUDIENCE } from '../identity.options';
+import { IDENTITY_OPTIONS, type IdentityOptions, INSTALLED_APP_PLATFORMS, type RefreshTransport, ROLE_AUDIENCE } from '../identity.options';
 import { TokenService } from '../infrastructure/tokens';
 import type { IssuedSession } from './authenticate';
 import { anonymousContext } from './contexts';
@@ -14,6 +14,8 @@ export interface RefreshCommand {
   readonly audience: Audience;
   readonly ip: string;
   readonly userAgent: string;
+  /** Transport utilisé par le client ; 'body' sur la boutique exige une session ouverte par l'application installée. */
+  readonly transport: RefreshTransport;
 }
 
 type Outcome =
@@ -46,13 +48,22 @@ export class RefreshSession {
         .select([
           's.id', 's.family_id', 's.user_id', 's.device_id', 's.company_id', 's.audience', 's.expires_at', 's.revoked_at', 's.rotated_at',
           'u.status as user_status', 'u.locale', 'u.permissions_version',
-          'd.revoked_at as device_revoked_at', 'c.code as company_code', 'c.legal_name as company_name',
+          'd.revoked_at as device_revoked_at', 'd.platform as device_platform', 'c.code as company_code', 'c.legal_name as company_name',
         ])
         .where('s.refresh_token_hash', '=', hash)
         .forUpdate('s')
         .executeTakeFirst();
 
       if (!session || session.audience !== cmd.audience) {
+        return { kind: 'denied', code: 'UNAUTHENTICATED', revokedSessionIds: [] };
+      }
+
+      // Boutique : une session de navigateur (cookie) ne peut jamais basculer en mode « corps ».
+      if (
+        cmd.audience === 'WEB' &&
+        cmd.transport === 'body' &&
+        (session.device_platform === null || !INSTALLED_APP_PLATFORMS.includes(session.device_platform))
+      ) {
         return { kind: 'denied', code: 'UNAUTHENTICATED', revokedSessionIds: [] };
       }
 

@@ -19,7 +19,12 @@ export const LoginBody = z.strictObject({
 export type LoginBody = z.infer<typeof LoginBody>;
 
 export const RefreshBody = z.strictObject({
-  refreshToken: z.string().min(32).max(256).optional().describe('Absent pour l’ERP et la boutique : lu dans le cookie HttpOnly'),
+  refreshToken: z
+    .string()
+    .min(32)
+    .max(256)
+    .optional()
+    .describe('Obligatoire pour la caisse, le mobile et l’application boutique (iOS/Android) ; absent pour l’ERP et la boutique web : lu dans le cookie HttpOnly'),
 });
 export type RefreshBody = z.infer<typeof RefreshBody>;
 
@@ -27,7 +32,10 @@ export const TokenResponse = z.object({
   tokenType: z.literal('Bearer'),
   accessToken: z.string(),
   expiresIn: z.number().int().describe('Durée de vie du jeton d’accès, en secondes'),
-  refreshToken: z.string().optional().describe('Renvoyé uniquement aux applications installées (caisse, mobile)'),
+  refreshToken: z
+    .string()
+    .optional()
+    .describe('Renvoyé uniquement aux applications installées : caisse, mobile, et boutique quand `device.platform` vaut IOS ou ANDROID'),
   user: z.object({ id: Uuid, locale: Locale }),
   company: z.object({ id: Uuid, code: z.string(), name: z.string() }),
 });

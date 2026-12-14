@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Catalog, Page } from '@erp/contracts';
 import { Money, type RequestContext } from '@erp/kernel';
 import { sql } from 'kysely';
-import { decodeCursor, encodeCursor, likePattern, UnitOfWork } from '../../platform';
+import { decodeCursor, encodeCursor, likePattern, notFound, UnitOfWork } from '../../platform';
 
 /** Lectures du catalogue (CQRS léger : SQL direct vers le DTO attendu). */
 @Injectable()
@@ -97,6 +97,97 @@ export class CatalogQueries {
       const items = page.map((p) => ({ ...p, variants: byProduct.get(p.productId) ?? [] }));
       const last = page[page.length - 1];
       return { items, nextCursor: products.length > query.limit && last ? encodeCursor([last.slug]) : null };
+    });
+  }
+
+  /** Catégories publiées de la boutique, à plat (l'application reconstruit l'arbre par parentId). */
+  listShopCategories(ctx: RequestContext): Promise<Catalog.ShopCategory[]> {
+    return this.uow.read(ctx, async (db) =>
+      db
+        .selectFrom('catalog.categories as c')
+        .leftJoin('catalog.category_translations as t', (join) => join.onRef('t.category_id', '=', 'c.id').on('t.locale', '=', ctx.locale))
+        .leftJoin('catalog.category_translations as tf', (join) => join.onRef('tf.category_id', '=', 'c.id').on('tf.locale', '=', 'fr'))
+        .select(['c.id', 'c.slug', sql<string>`coalesce(t.name, tf.name, c.slug)`.as('name'), 'c.parent_id as parentId', 'c.sort'])
+        .where('c.is_published', '=', true)
+        .orderBy('c.sort')
+        .orderBy('c.slug')
+        .execute(),
+    );
+  }
+
+  /**
+   * Fiche produit publique. Chaque variante active expose ses unités de vente :
+   * le client envoie ensuite (variantId, productUnitId) au panier.
+   */
+  getShopProduct(ctx: RequestContext, slug: string): Promise<Catalog.ShopProductDetail> {
+    return this.uow.read(ctx, async (db) => {
+      const product = await db
+        .selectFrom('catalog.products as p')
+        .innerJoin('catalog.categories as c', 'c.id', 'p.category_id')
+        .leftJoin('catalog.product_translations as t', (join) => join.onRef('t.product_id', '=', 'p.id').on('t.locale', '=', ctx.locale))
+        .leftJoin('catalog.product_translations as tf', (join) => join.onRef('tf.product_id', '=', 'p.id').on('tf.locale', '=', 'fr'))
+        .leftJoin('catalog.category_translations as ct', (join) => join.onRef('ct.category_id', '=', 'c.id').on('ct.locale', '=', ctx.locale))
+        .leftJoin('catalog.category_translations as ctf', (join) => join.onRef('ctf.category_id', '=', 'c.id').on('ctf.locale', '=', 'fr'))
+        .select([
+          'p.id as productId',
+          'p.slug',
+          sql<string>`coalesce(t.name, tf.name, p.code)`.as('name'),
+          sql<string | null>`coalesce(t.description, tf.description)`.as('description'),
+          'c.id as categoryId',
+          'c.slug as categorySlug',
+          sql<string>`coalesce(ct.name, ctf.name, c.slug)`.as('categoryName'),
+        ])
+        .where('p.slug', '=', slug)
+        .where('p.is_published', '=', true)
+        .where('c.is_published', '=', true)
+        .executeTakeFirst();
+      if (!product) throw notFound('product');
+
+      const variants = await sql<{ variant_id: string; sku: string; is_default: boolean; attributes: Record<string, unknown> | null; price: string | null }>`
+        SELECT v.id AS variant_id, v.sku, v.is_default, v.attributes, rp.unit_price AS price
+        FROM catalog.product_variants v
+        LEFT JOIN LATERAL catalog.resolve_price(${ctx.companyId}::uuid, NULL, v.id, 1, NULL, NULL) rp ON true
+        WHERE v.product_id = ${product.productId}::uuid AND v.status = 'ACTIVE'
+        ORDER BY v.is_default DESC, v.sku`.execute(db);
+      const variantIds = variants.rows.map((v) => v.variant_id);
+
+      const units = variantIds.length
+        ? await db
+            .selectFrom('catalog.product_units as pu')
+            .innerJoin('catalog.units as u', 'u.id', 'pu.unit_id')
+            .select(['pu.id', 'pu.variant_id', 'pu.factor', 'u.code', 'u.name', 'u.decimals'])
+            .where('pu.variant_id', 'in', variantIds)
+            .where('pu.is_sales_unit', '=', true)
+            .orderBy('pu.variant_id')
+            .orderBy('pu.factor')
+            .execute()
+        : [];
+
+      const images = await db
+        .selectFrom('catalog.product_images')
+        .select('attachment_id')
+        .where('product_id', '=', product.productId)
+        .orderBy('sort')
+        .execute();
+
+      return {
+        productId: product.productId,
+        slug: product.slug,
+        name: product.name,
+        description: product.description,
+        category: { id: product.categoryId, slug: product.categorySlug, name: product.categoryName },
+        imageAttachmentIds: images.map((i) => i.attachment_id),
+        variants: variants.rows.map((v) => ({
+          variantId: v.variant_id,
+          sku: v.sku,
+          isDefault: v.is_default,
+          attributes: v.attributes ?? {},
+          price: v.price === null ? null : Money.of(v.price).toString(),
+          units: units
+            .filter((u) => u.variant_id === v.variant_id)
+            .map((u) => ({ productUnitId: u.id, unitCode: u.code, unitName: u.name, factor: u.factor, decimals: u.decimals })),
+        })),
+      };
     });
   }
 }

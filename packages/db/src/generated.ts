@@ -813,6 +813,20 @@ export interface CoreVEmployeeDirectory {
   user_id: string | null;
 }
 
+export interface CoreVerificationCodes {
+  attempts: Generated<number>;
+  code_hash: string;
+  consumed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  ip: string | null;
+  max_attempts: Generated<number>;
+  payload: Generated<Json>;
+  purpose: string;
+  user_id: string;
+}
+
 export interface CoreWarehouses {
   address: string | null;
   branch_id: string;
@@ -2033,6 +2047,7 @@ export interface DB {
   "core.users": CoreUsers;
   "core.v_effective_permissions": CoreVEffectivePermissions;
   "core.v_employee_directory": CoreVEmployeeDirectory;
+  "core.verification_codes": CoreVerificationCodes;
   "core.warehouses": CoreWarehouses;
   "crm.complaints": CrmComplaints;
   "crm.consents": CrmConsents;

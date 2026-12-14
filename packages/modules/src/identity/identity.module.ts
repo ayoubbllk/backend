@@ -6,11 +6,14 @@ import { Logout } from './application/logout';
 import { PermissionResolver } from './application/permission-resolver';
 import { RefreshSession } from './application/refresh-session';
 import { RevocationList } from './application/revocation-list';
+import { ShopSignup } from './application/shop-signup';
 import { IDENTITY_OPTIONS, type IdentityOptions } from './identity.options';
 import { createAuthController } from './interface/auth.controller';
 import { AuthGuard, PermissionGuard } from './interface/auth.guards';
+import { ShopSignupController } from './interface/shop-signup.controller';
 import { PasswordHasher } from './infrastructure/passwords';
 import { TokenService } from './infrastructure/tokens';
+import { LoggingVerificationMailer, VerificationMailer } from './infrastructure/verification-mailer';
 
 /** Comptes, sessions, appareils, jetons et droits effectifs. */
 @Module({})
@@ -25,6 +28,7 @@ export class IdentityModule {
             createAuthController('POS', 'pos/v1'),
             createAuthController('MOBILE', 'mobile/v1'),
             createAuthController('WEB', 'shop/v1'),
+            ShopSignupController,
           ]
         : [],
       providers: [
@@ -38,6 +42,9 @@ export class IdentityModule {
         Logout,
         Credentials,
         ApprovalVerifier,
+        ShopSignup,
+        // Provisoire : codes écrits dans les logs, en attendant le prestataire d'e-mail
+        { provide: VerificationMailer, useClass: LoggingVerificationMailer },
         AuthGuard,
         PermissionGuard,
       ],

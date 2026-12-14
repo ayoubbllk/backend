@@ -15,6 +15,11 @@ export { UnitOfWork, type TxContext, type UnitOfWorkOptions, type IdempotencyOpt
 export { OutboxWriter, actorLabel, type OutboxPayload } from './application/outbox';
 export { DocumentNumbering, DOCUMENT_TYPES, type DocumentType } from './application/document-numbering';
 export { Settings } from './application/settings';
+export {
+  ACCOUNT_PROVISIONER,
+  type AccountProvisioner,
+  type ShopAccountProfile,
+} from './application/account-provisioning';
 export { Database, type DatabaseOptions, type PoolConfig } from './infrastructure/database';
 export { Cache, type RedisOptions } from './infrastructure/redis';
 export { FieldCipher, type FieldCipherOptions } from './infrastructure/field-cipher';

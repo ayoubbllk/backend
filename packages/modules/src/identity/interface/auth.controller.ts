@@ -7,7 +7,14 @@ import { ApiSurface, Ctx, Doc, Public, RateLimit, RoutePriority, ZBody } from '.
 import { Authenticate, type IssuedSession } from '../application/authenticate';
 import { Logout } from '../application/logout';
 import { RefreshSession } from '../application/refresh-session';
-import { IDENTITY_OPTIONS, type IdentityOptions, usesRefreshCookie } from '../identity.options';
+import {
+  IDENTITY_OPTIONS,
+  type IdentityOptions,
+  loginRefreshTransport,
+  type RefreshTransport,
+  refreshTransport,
+  usesRefreshCookie,
+} from '../identity.options';
 
 const REFRESH_COOKIE = 'rt';
 
@@ -43,7 +50,7 @@ export function createAuthController(audience: Audience, prefix: string): Type<u
         { ...body, audience, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '') },
         request.trace,
       );
-      return this.deliver(issued, reply);
+      return this.deliver(issued, reply, loginRefreshTransport(audience, body.device?.platform));
     }
 
     @Public()
@@ -57,16 +64,17 @@ export function createAuthController(audience: Audience, prefix: string): Type<u
       @Req() request: FastifyRequest,
       @Res({ passthrough: true }) reply: FastifyReply,
     ): Promise<Auth.TokenResponse> {
-      const token = usesRefreshCookie(audience) ? request.cookies[REFRESH_COOKIE] : body.refreshToken;
+      const transport = refreshTransport(audience, body.refreshToken !== undefined);
+      const token = transport === 'cookie' ? request.cookies[REFRESH_COOKIE] : body.refreshToken;
       if (!token) throw new AppError('UNAUTHENTICATED');
       try {
         const issued = await this.refreshSession.execute(
-          { refreshToken: token, audience, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '') },
+          { refreshToken: token, audience, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? ''), transport },
           request.trace,
         );
-        return this.deliver(issued, reply);
+        return this.deliver(issued, reply, transport);
       } catch (error) {
-        if (usesRefreshCookie(audience)) void reply.clearCookie(REFRESH_COOKIE, { path: cookiePath });
+        if (transport === 'cookie') void reply.clearCookie(REFRESH_COOKIE, { path: cookiePath });
         throw error;
       }
     }
@@ -94,8 +102,8 @@ export function createAuthController(audience: Audience, prefix: string): Type<u
       };
     }
 
-    private deliver(issued: IssuedSession, reply: FastifyReply): Auth.TokenResponse {
-      if (usesRefreshCookie(audience)) {
+    private deliver(issued: IssuedSession, reply: FastifyReply, transport: RefreshTransport): Auth.TokenResponse {
+      if (transport === 'cookie') {
         void reply.setCookie(REFRESH_COOKIE, issued.refreshToken, {
           httpOnly: true,
           secure: this.options.cookieSecure,

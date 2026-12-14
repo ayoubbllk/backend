@@ -21,6 +21,15 @@ export function anonymousContext(trace: TraceInfo, audience: Audience, locale: L
   };
 }
 
+/**
+ * Contexte des parcours publics de la boutique (inscription, mot de passe oublié) :
+ * transaction dans la société de la boutique, la RLS s'applique aux rôles, fiches
+ * client et sessions.
+ */
+export function shopContext(trace: TraceInfo, companyId: string, locale: Locale, job: string): RequestContext {
+  return { ...anonymousContext(trace, 'WEB', locale), actor: { kind: 'system', job }, companyId, branchIds: '*' };
+}
+
 /** Contexte d'un utilisateur identifié mais dont les droits ne sont pas encore chargés. */
 export function identifiedContext(
   trace: TraceInfo,

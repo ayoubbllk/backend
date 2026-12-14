@@ -6,6 +6,7 @@ import { Logout } from './application/logout';
 import { PermissionResolver } from './application/permission-resolver';
 import { RefreshSession } from './application/refresh-session';
 import { RevocationList } from './application/revocation-list';
+import { ShopPasswordReset } from './application/shop-password-reset';
 import { ShopSignup } from './application/shop-signup';
 import { IDENTITY_OPTIONS, type IdentityOptions } from './identity.options';
 import { createAuthController } from './interface/auth.controller';
@@ -43,6 +44,7 @@ export class IdentityModule {
         Credentials,
         ApprovalVerifier,
         ShopSignup,
+        ShopPasswordReset,
         // Provisoire : codes écrits dans les logs, en attendant le prestataire d'e-mail
         { provide: VerificationMailer, useClass: LoggingVerificationMailer },
         AuthGuard,

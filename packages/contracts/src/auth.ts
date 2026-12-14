@@ -63,6 +63,17 @@ export type VerifyEmailBody = z.infer<typeof VerifyEmailBody>;
 export const ResendCodeBody = z.strictObject({ email: Email });
 export type ResendCodeBody = z.infer<typeof ResendCodeBody>;
 
+/** Mot de passe oublié : un code à 6 chiffres part par e-mail si l'adresse a un compte actif. */
+export const ForgotPasswordBody = z.strictObject({ email: Email });
+export type ForgotPasswordBody = z.infer<typeof ForgotPasswordBody>;
+
+export const ResetPasswordBody = z.strictObject({
+  email: Email,
+  code: z.string().regex(/^\d{6}$/),
+  newPassword: z.string().min(8).max(256).describe('8 caractères minimum pour un client, 12 pour un compte du personnel'),
+});
+export type ResetPasswordBody = z.infer<typeof ResetPasswordBody>;
+
 /** Réponse identique que l'e-mail soit nouveau ou déjà inscrit : rien ne révèle l'existence d'un compte. */
 export const CodeSentResponse = z.object({
   status: z.literal('CODE_SENT'),

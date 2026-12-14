@@ -1,6 +1,7 @@
 import { Auth } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 import { maskEmail } from './infrastructure/verification-mailer';
+import { minPasswordLength } from './application/shop-password-reset';
 import { CODE_MAX_ATTEMPTS, checkCode, codeHash, generateCode, type StoredCode } from './application/verification-code';
 
 const NOW = new Date('2026-12-14T10:00:00Z');
@@ -62,6 +63,22 @@ describe('contrat d’inscription', () => {
   it('le code saisi fait exactement 6 chiffres', () => {
     expect(Auth.VerifyEmailBody.safeParse({ email: 'a@b.dz', code: '12345' }).success).toBe(false);
     expect(Auth.VerifyEmailBody.safeParse({ email: 'a@b.dz', code: '123456' }).success).toBe(true);
+  });
+});
+
+describe('mot de passe oublié', () => {
+  it('client : 8 caractères minimum ; personnel : 12', () => {
+    expect(minPasswordLength(false)).toBe(8);
+    expect(minPasswordLength(true)).toBe(12);
+  });
+
+  it('le contrat refuse un code mal formé, un mot de passe court, un champ inconnu', () => {
+    const ok = { email: 'Client@Exemple.DZ', code: '042917', newPassword: 'nouveaumdp' };
+    expect(Auth.ResetPasswordBody.parse(ok)).toMatchObject({ email: 'client@exemple.dz' });
+    expect(Auth.ResetPasswordBody.safeParse({ ...ok, code: '4291' }).success).toBe(false);
+    expect(Auth.ResetPasswordBody.safeParse({ ...ok, newPassword: 'court' }).success).toBe(false);
+    expect(Auth.ResetPasswordBody.safeParse({ ...ok, userId: 'x' }).success).toBe(false);
+    expect(Auth.ForgotPasswordBody.safeParse({ email: 'pas-un-email' }).success).toBe(false);
   });
 });
 

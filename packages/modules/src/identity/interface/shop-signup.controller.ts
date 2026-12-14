@@ -2,6 +2,7 @@ import { Controller, HttpCode, Post, Req } from '@nestjs/common';
 import { Auth } from '@erp/contracts';
 import type { FastifyRequest } from 'fastify';
 import { ApiSurface, Doc, Public, RateLimit, RoutePriority, ZBody } from '../../platform';
+import { ShopPasswordReset } from '../application/shop-password-reset';
 import { ShopSignup } from '../application/shop-signup';
 
 /**
@@ -11,7 +12,10 @@ import { ShopSignup } from '../application/shop-signup';
 @ApiSurface('WEB')
 @Controller('shop/v1/auth')
 export class ShopSignupController {
-  constructor(private readonly signup: ShopSignup) {}
+  constructor(
+    private readonly signup: ShopSignup,
+    private readonly passwordReset: ShopPasswordReset,
+  ) {}
 
   @Public()
   @Post('register')
@@ -42,5 +46,27 @@ export class ShopSignupController {
   @Doc({ summary: 'Renvoyer un code de vérification', status: 202, response: Auth.CodeSentResponse })
   resendCode(@ZBody(Auth.ResendCodeBody) body: Auth.ResendCodeBody, @Req() request: FastifyRequest): Promise<Auth.CodeSentResponse> {
     return this.signup.resend(body.email, request.ip, request.trace);
+  }
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(202)
+  @RoutePriority('P2')
+  @RateLimit({ points: 10, windowSeconds: 3600, by: 'ip' })
+  // Réponse identique que l'adresse ait un compte ou non.
+  @Doc({ summary: 'Mot de passe oublié : code envoyé par e-mail', status: 202, response: Auth.CodeSentResponse })
+  forgotPassword(@ZBody(Auth.ForgotPasswordBody) body: Auth.ForgotPasswordBody, @Req() request: FastifyRequest): Promise<Auth.CodeSentResponse> {
+    return this.passwordReset.forgot({ ...body, ip: request.ip }, request.trace);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(204)
+  @RoutePriority('P1')
+  @RateLimit({ points: 30, windowSeconds: 900, by: 'ip' })
+  // Déconnecte toutes les sessions du compte : l'application doit refaire /auth/login.
+  @Doc({ summary: 'Nouveau mot de passe avec le code reçu par e-mail', status: 204 })
+  async resetPassword(@ZBody(Auth.ResetPasswordBody) body: Auth.ResetPasswordBody, @Req() request: FastifyRequest): Promise<void> {
+    await this.passwordReset.reset({ ...body, ip: request.ip }, request.trace);
   }
 }

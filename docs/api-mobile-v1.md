@@ -42,8 +42,8 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 | POST | `/shop/v1/auth/register` | ✅ branche (202 ; compte PENDING + code 6 chiffres par e-mail, 10 min, 5 essais) | signup |
 | POST | `/shop/v1/auth/verify-email` | ✅ branche (204 ; compte ACTIVE, fiche client reprise par téléphone ou créée, rôle CUSTOMER ; puis `login`) | otp |
 | POST | `/shop/v1/auth/resend-code` | ✅ branche (202) | otp |
-| POST | `/shop/v1/auth/password/forgot` | ❌ (même table de codes, `purpose` = PASSWORD_RESET) | forgot_password |
-| POST | `/shop/v1/auth/password/reset` | ❌ | reset_password |
+| POST | `/shop/v1/auth/forgot-password` | ✅ branche (202, même réponse que l'adresse ait un compte ou non) | forgot_password |
+| POST | `/shop/v1/auth/reset-password` | ✅ branche (204 ; `{email, code, newPassword}` ; déconnecte toutes les sessions → refaire login) | reset_password |
 | PUT | `/{shop,mobile}/v1/devices/push-token` | ❌ | — (FCM) |
 
 ## 2. Client : boutique (`/shop/v1`)

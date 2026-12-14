@@ -81,6 +81,7 @@ export class AppModule {
             argon2: { memoryKib: config.ARGON2_MEMORY_KIB, iterations: config.ARGON2_ITERATIONS, parallelism: config.ARGON2_PARALLELISM },
             cookieSecure: config.COOKIE_SECURE,
             minMobileAppVersion: config.MIN_MOBILE_APP_VERSION,
+            logVerificationCodes: config.NODE_ENV !== 'production',
           },
           { controllers: true },
         ),

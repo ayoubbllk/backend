@@ -5,13 +5,14 @@ import { Customers } from './application/customers';
 import { ExpirePendingOrders } from './application/expire-pending-orders';
 import { OrderQueries } from './application/order-queries';
 import { SalesApi } from './application/sales-api';
+import { ShopCustomers } from './application/shop-customers';
 import { ErpSalesController } from './interface/sales.controller';
 
 /** Clients, commandes (tous canaux), factures, retours, registre client. */
 @Module({
   imports: [InventoryModule],
   controllers: [ErpSalesController],
-  providers: [SalesApi, Customers, OrderQueries, ExpirePendingOrders, CustomerAccount],
-  exports: [SalesApi, ExpirePendingOrders, CustomerAccount],
+  providers: [SalesApi, Customers, OrderQueries, ExpirePendingOrders, CustomerAccount, ShopCustomers],
+  exports: [SalesApi, ExpirePendingOrders, CustomerAccount, ShopCustomers],
 })
 export class SalesModule {}

@@ -13,6 +13,8 @@ export interface IdentityOptions {
   readonly argon2: { readonly memoryKib: number; readonly iterations: number; readonly parallelism: number };
   readonly cookieSecure: boolean;
   readonly minMobileAppVersion: string;
+  /** Écrit les codes de vérification dans les logs (développement seulement, tant qu'aucun e-mail n'est branché). */
+  readonly logVerificationCodes?: boolean;
 }
 
 export const IDENTITY_OPTIONS = Symbol('IDENTITY_OPTIONS');

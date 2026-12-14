@@ -39,10 +39,10 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 | POST | `/{shop,mobile}/v1/auth/refresh` | ✅ ; shop depuis l'app : ✅ branche (`refreshToken` dans le corps si le login a envoyé `device.platform` = IOS/ANDROID) | — |
 | POST | `/{shop,mobile}/v1/auth/logout` | ✅ | account |
 | GET | `/{shop,mobile}/v1/auth/me` | ✅ | démarrage |
-| POST | `/shop/v1/auth/signup` | ❌ | signup |
-| POST | `/shop/v1/auth/otp/send` | ❌ (limites anti-abus SMS) | otp |
-| POST | `/shop/v1/auth/otp/verify` | ❌ | otp |
-| POST | `/shop/v1/auth/password/forgot` | ❌ | forgot_password |
+| POST | `/shop/v1/auth/register` | ✅ branche (202 ; compte PENDING + code 6 chiffres par e-mail, 10 min, 5 essais) | signup |
+| POST | `/shop/v1/auth/verify-email` | ✅ branche (204 ; compte ACTIVE, fiche client reprise par téléphone ou créée, rôle CUSTOMER ; puis `login`) | otp |
+| POST | `/shop/v1/auth/resend-code` | ✅ branche (202) | otp |
+| POST | `/shop/v1/auth/password/forgot` | ❌ (même table de codes, `purpose` = PASSWORD_RESET) | forgot_password |
 | POST | `/shop/v1/auth/password/reset` | ❌ | reset_password |
 | PUT | `/{shop,mobile}/v1/devices/push-token` | ❌ | — (FCM) |
 

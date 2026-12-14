@@ -41,6 +41,35 @@ export const TokenResponse = z.object({
 });
 export type TokenResponse = z.infer<typeof TokenResponse>;
 
+const Email = z.email().max(254).transform((v) => v.trim().toLowerCase());
+const PhoneE164 = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Téléphone au format international (+213…)');
+
+/** Inscription boutique (site et application) : le compte reste en attente jusqu'au code reçu par e-mail. */
+export const RegisterBody = z.strictObject({
+  email: Email,
+  password: z.string().min(8).max(256),
+  displayName: z.string().trim().min(2).max(120),
+  phone: PhoneE164.describe('Sert à retrouver la fiche d’une commande passée sans compte'),
+  locale: Locale.default('fr'),
+});
+export type RegisterBody = z.infer<typeof RegisterBody>;
+
+export const VerifyEmailBody = z.strictObject({
+  email: Email,
+  code: z.string().regex(/^\d{6}$/),
+});
+export type VerifyEmailBody = z.infer<typeof VerifyEmailBody>;
+
+export const ResendCodeBody = z.strictObject({ email: Email });
+export type ResendCodeBody = z.infer<typeof ResendCodeBody>;
+
+/** Réponse identique que l'e-mail soit nouveau ou déjà inscrit : rien ne révèle l'existence d'un compte. */
+export const CodeSentResponse = z.object({
+  status: z.literal('CODE_SENT'),
+  expiresIn: z.number().int().describe('Validité du code, en secondes'),
+});
+export type CodeSentResponse = z.infer<typeof CodeSentResponse>;
+
 export const MeResponse = z.object({
   userId: Uuid,
   companyId: Uuid,

@@ -18,7 +18,8 @@
     "./pos": "./dist/pos/index.js",
     "./ecommerce": "./dist/ecommerce/index.js",
     "./reporting": "./dist/reporting/index.js",
-    "./artisan": "./dist/artisan/index.js"
+    "./artisan": "./dist/artisan/index.js",
+    "./distribution": "./dist/distribution/index.js"
   },
   "dependencies": {
     "@erp/contracts": "workspace:*",

@@ -2,6 +2,7 @@ import { Controller, type DynamicModule, Get, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, DiscoveryModule, DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { ArtisanModule } from '@erp/modules/artisan';
 import { CatalogModule } from '@erp/modules/catalog';
+import { DistributionModule } from '@erp/modules/distribution';
 import { EcommerceModule } from '@erp/modules/ecommerce';
 import { FinanceModule } from '@erp/modules/finance';
 import { AuthGuard, IdentityModule, PermissionGuard } from '@erp/modules/identity';
@@ -94,6 +95,7 @@ export class AppModule {
         PosModule,
         EcommerceModule.forRoot({ shopCompanyId: config.SHOP_COMPANY_ID ?? null }),
         ArtisanModule,
+        DistributionModule,
       ],
       controllers: [HealthController, ...(config.NODE_ENV === 'production' ? [] : [OpenApiController])],
       providers: [

@@ -9,3 +9,4 @@ export * as Inventory from './inventory';
 export * as Ecommerce from './ecommerce';
 export * as Finance from './finance';
 export * as Artisan from './artisan';
+export * as Distribution from './distribution';

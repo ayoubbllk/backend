@@ -1945,8 +1945,10 @@ export interface SalesReturnLines {
   created_by: Generated<string | null>;
   decision: string | null;
   id: Generated<string>;
+  note: string | null;
   order_line_id: string;
   quantity: Numeric;
+  reason: string | null;
   return_id: string;
   updated_at: Generated<Timestamp>;
   updated_by: Generated<string | null>;

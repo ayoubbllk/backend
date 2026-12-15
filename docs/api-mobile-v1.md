@@ -44,6 +44,11 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 | POST | `/shop/v1/auth/resend-code` | ✅ branche (202) | otp |
 | POST | `/shop/v1/auth/forgot-password` | ✅ branche (202, même réponse que l'adresse ait un compte ou non) | forgot_password |
 | POST | `/shop/v1/auth/reset-password` | ✅ branche (204 ; `{email, code, newPassword}` ; déconnecte toutes les sessions → refaire login) | reset_password |
+| POST | `/mobile/v1/auth/accept-invitation` | ✅ branche (204 ; `{email, code, password}` 12 car. min ; code valable 72 h ; ensuite `/mobile/v1/auth/login`) | accept_invitation (distributeur, admin entreprise) |
+| POST | `/erp/v1/auth/accept-invitation` | ✅ branche (même chose côté ERP) | — |
+| POST | `/erp/v1/users/invitations` | ✅ branche (201 ; permission `users.manage` ; écran ERP à faire par Ayoub) | — |
+
+> **Comptes du personnel** : pas d'inscription. L'admin invite depuis l'ERP (`roleCode` : DISTRIBUTOR, COMPANY_ADMIN…, périmètre agence/magasin/entrepôt optionnel) → code par e-mail → l'employé choisit son mot de passe dans l'app. Un admin des comptes donne les rôles métier mais pas plus de pouvoir d'administration que le sien ; seul un super admin crée un super admin. Les rôles CUSTOMER et ARTISAN ne s'obtiennent pas par invitation.
 | PUT | `/{shop,mobile}/v1/devices/push-token` | ❌ | — (FCM) |
 
 ## 2. Client : boutique (`/shop/v1`)

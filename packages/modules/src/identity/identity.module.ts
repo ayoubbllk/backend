@@ -8,10 +8,12 @@ import { RefreshSession } from './application/refresh-session';
 import { RevocationList } from './application/revocation-list';
 import { ShopPasswordReset } from './application/shop-password-reset';
 import { ShopSignup } from './application/shop-signup';
+import { StaffInvitations } from './application/staff-invitations';
 import { IDENTITY_OPTIONS, type IdentityOptions } from './identity.options';
 import { createAuthController } from './interface/auth.controller';
 import { AuthGuard, PermissionGuard } from './interface/auth.guards';
 import { ShopSignupController } from './interface/shop-signup.controller';
+import { createAcceptInvitationController, ErpStaffInvitationsController } from './interface/staff-invitations.controller';
 import { PasswordHasher } from './infrastructure/passwords';
 import { TokenService } from './infrastructure/tokens';
 import { LoggingVerificationMailer, VerificationMailer } from './infrastructure/verification-mailer';
@@ -30,6 +32,9 @@ export class IdentityModule {
             createAuthController('MOBILE', 'mobile/v1'),
             createAuthController('WEB', 'shop/v1'),
             ShopSignupController,
+            ErpStaffInvitationsController,
+            createAcceptInvitationController('ERP', 'erp/v1'),
+            createAcceptInvitationController('MOBILE', 'mobile/v1'),
           ]
         : [],
       providers: [
@@ -45,6 +50,7 @@ export class IdentityModule {
         ApprovalVerifier,
         ShopSignup,
         ShopPasswordReset,
+        StaffInvitations,
         // Provisoire : codes écrits dans les logs, en attendant le prestataire d'e-mail
         { provide: VerificationMailer, useClass: LoggingVerificationMailer },
         AuthGuard,

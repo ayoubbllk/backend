@@ -2,6 +2,7 @@ import { Auth } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 import { maskEmail } from './infrastructure/verification-mailer';
 import { minPasswordLength } from './application/shop-password-reset';
+import { missingPermissions } from './application/staff-invitations';
 import { CODE_MAX_ATTEMPTS, checkCode, codeHash, generateCode, type StoredCode } from './application/verification-code';
 
 const NOW = new Date('2026-12-14T10:00:00Z');
@@ -79,6 +80,42 @@ describe('mot de passe oublié', () => {
     expect(Auth.ResetPasswordBody.safeParse({ ...ok, newPassword: 'court' }).success).toBe(false);
     expect(Auth.ResetPasswordBody.safeParse({ ...ok, userId: 'x' }).success).toBe(false);
     expect(Auth.ForgotPasswordBody.safeParse({ email: 'pas-un-email' }).success).toBe(false);
+  });
+});
+
+describe('invitation des employés', () => {
+  // Droits de ERP_ADMIN : gère les comptes, sans permission de vente ni de caisse.
+  const erpAdmin = new Set(['users.read', 'users.manage', 'roles.manage', 'settings.manage', 'org.manage', 'audit.read']);
+  const holds = (p: string) => erpAdmin.has(p);
+
+  it('un admin des comptes peut inviter un distributeur sans avoir ses permissions métier', () => {
+    expect(missingPermissions('DISTRIBUTOR', ['collections.record', 'routes.execute', 'customers.read'], holds)).toEqual([]);
+  });
+
+  it('personne ne donne plus de pouvoir d’administration que le sien', () => {
+    const hrAdmin = new Set(['users.manage']);
+    expect(missingPermissions('ERP_ADMIN', ['users.manage', 'roles.manage', 'settings.manage'], (p) => hrAdmin.has(p))).toEqual([
+      'roles.manage',
+      'settings.manage',
+    ]);
+  });
+
+  it('seul celui qui a TOUTES les permissions crée un super admin', () => {
+    expect(missingPermissions('SUPER_ADMIN', ['users.manage', 'cash.transfer', 'payroll.pay'], holds)).toEqual(['cash.transfer', 'payroll.pay']);
+    expect(missingPermissions('SUPER_ADMIN', ['users.manage', 'cash.transfer'], () => true)).toEqual([]);
+  });
+
+  it('le mot de passe choisi à l’acceptation fait 12 caractères minimum', () => {
+    const ok = { email: 'karim@exemple.dz', code: '482915', password: 'douze-caract' };
+    expect(Auth.AcceptInvitationBody.safeParse(ok).success).toBe(true);
+    expect(Auth.AcceptInvitationBody.safeParse({ ...ok, password: 'onze-caract' }).success).toBe(false);
+  });
+
+  it('le contrat d’invitation refuse un code de rôle mal formé et un champ inconnu', () => {
+    const ok = { email: 'karim@exemple.dz', displayName: 'Karim', roleCode: 'DISTRIBUTOR' };
+    expect(Auth.InviteStaffBody.parse(ok)).toMatchObject({ locale: 'fr' });
+    expect(Auth.InviteStaffBody.safeParse({ ...ok, roleCode: 'distributor; drop' }).success).toBe(false);
+    expect(Auth.InviteStaffBody.safeParse({ ...ok, password: 'x' }).success).toBe(false);
   });
 });
 

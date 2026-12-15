@@ -74,6 +74,39 @@ export const ResetPasswordBody = z.strictObject({
 });
 export type ResetPasswordBody = z.infer<typeof ResetPasswordBody>;
 
+/**
+ * Invitation d'un employé depuis l'ERP (distributeur, admin, autre rôle du personnel).
+ * Le périmètre (agence, magasin, entrepôt) est celui du rôle attribué ; absent = toute la société.
+ */
+export const InviteStaffBody = z.strictObject({
+  email: Email,
+  displayName: z.string().trim().min(2).max(120),
+  phone: PhoneE164.optional(),
+  locale: Locale.default('fr'),
+  roleCode: z.string().regex(/^[A-Z][A-Z0-9_]{1,49}$/).describe('Ex. DISTRIBUTOR, COMPANY_ADMIN, CASHIER'),
+  branchId: Uuid.optional(),
+  storeId: Uuid.optional(),
+  warehouseId: Uuid.optional(),
+});
+export type InviteStaffBody = z.infer<typeof InviteStaffBody>;
+
+export const InvitationResponse = z.object({
+  userId: Uuid,
+  status: z
+    .enum(['INVITED', 'ROLE_ADDED'])
+    .describe('INVITED : code envoyé, le compte attend son mot de passe ; ROLE_ADDED : compte déjà actif, rôle ajouté sans e-mail'),
+  expiresIn: z.number().int().nullable().describe('Validité du code d’invitation, en secondes (null si ROLE_ADDED)'),
+});
+export type InvitationResponse = z.infer<typeof InvitationResponse>;
+
+/** L'invité choisit son mot de passe (12 caractères minimum : compte du personnel). */
+export const AcceptInvitationBody = z.strictObject({
+  email: Email,
+  code: z.string().regex(/^\d{6}$/),
+  password: z.string().min(12).max(256),
+});
+export type AcceptInvitationBody = z.infer<typeof AcceptInvitationBody>;
+
 /** Réponse identique que l'e-mail soit nouveau ou déjà inscrit : rien ne révèle l'existence d'un compte. */
 export const CodeSentResponse = z.object({
   status: z.literal('CODE_SENT'),

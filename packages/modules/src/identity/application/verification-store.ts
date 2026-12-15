@@ -10,7 +10,14 @@ import { CODE_MAX_ATTEMPTS, CODE_TTL_SECONDS, type CodeCheck, checkCode, codeHas
  */
 
 /** Consomme le code actif éventuel puis en émet un nouveau ; renvoie le code en clair (pour l'e-mail). */
-export async function issueCode(tx: TxContext, userId: string, purpose: VerificationPurpose, payload: object, ip: string): Promise<string> {
+export async function issueCode(
+  tx: TxContext,
+  userId: string,
+  purpose: VerificationPurpose,
+  payload: object,
+  ip: string | null,
+  ttlSeconds: number = CODE_TTL_SECONDS,
+): Promise<string> {
   await tx.db
     .updateTable('core.verification_codes')
     .set({ consumed_at: sql<Date>`now()` })
@@ -28,7 +35,7 @@ export async function issueCode(tx: TxContext, userId: string, purpose: Verifica
       purpose,
       code_hash: codeHash(id, code),
       payload: JSON.stringify(payload),
-      expires_at: sql<Date>`now() + make_interval(secs => ${CODE_TTL_SECONDS})`,
+      expires_at: sql<Date>`now() + make_interval(secs => ${ttlSeconds})`,
       max_attempts: CODE_MAX_ATTEMPTS,
       ip,
     })

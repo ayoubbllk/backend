@@ -1,6 +1,9 @@
 import { Auth } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 import { maskEmail } from './infrastructure/verification-mailer';
+import { minPasswordLength } from './application/password-policy';
+import { deletedEmail, deletionBlockByRoles } from './application/account-deletion';
+import { missingPermissions } from './application/staff-invitations';
 import { CODE_MAX_ATTEMPTS, checkCode, codeHash, generateCode, type StoredCode } from './application/verification-code';
 
 const NOW = new Date('2026-12-14T10:00:00Z');
@@ -62,6 +65,83 @@ describe('contrat d’inscription', () => {
   it('le code saisi fait exactement 6 chiffres', () => {
     expect(Auth.VerifyEmailBody.safeParse({ email: 'a@b.dz', code: '12345' }).success).toBe(false);
     expect(Auth.VerifyEmailBody.safeParse({ email: 'a@b.dz', code: '123456' }).success).toBe(true);
+  });
+});
+
+describe('mot de passe oublié', () => {
+  it('client : 8 caractères minimum ; personnel : 12', () => {
+    expect(minPasswordLength(false)).toBe(8);
+    expect(minPasswordLength(true)).toBe(12);
+  });
+
+  it('le contrat refuse un code mal formé, un mot de passe court, un champ inconnu', () => {
+    const ok = { email: 'Client@Exemple.DZ', code: '042917', newPassword: 'nouveaumdp' };
+    expect(Auth.ResetPasswordBody.parse(ok)).toMatchObject({ email: 'client@exemple.dz' });
+    expect(Auth.ResetPasswordBody.safeParse({ ...ok, code: '4291' }).success).toBe(false);
+    expect(Auth.ResetPasswordBody.safeParse({ ...ok, newPassword: 'court' }).success).toBe(false);
+    expect(Auth.ResetPasswordBody.safeParse({ ...ok, userId: 'x' }).success).toBe(false);
+    expect(Auth.ForgotPasswordBody.safeParse({ email: 'pas-un-email' }).success).toBe(false);
+  });
+});
+
+describe('invitation des employés', () => {
+  // Droits de ERP_ADMIN : gère les comptes, sans permission de vente ni de caisse.
+  const erpAdmin = new Set(['users.read', 'users.manage', 'roles.manage', 'settings.manage', 'org.manage', 'audit.read']);
+  const holds = (p: string) => erpAdmin.has(p);
+
+  it('un admin des comptes peut inviter un distributeur sans avoir ses permissions métier', () => {
+    expect(missingPermissions('DISTRIBUTOR', ['collections.record', 'routes.execute', 'customers.read'], holds)).toEqual([]);
+  });
+
+  it('personne ne donne plus de pouvoir d’administration que le sien', () => {
+    const hrAdmin = new Set(['users.manage']);
+    expect(missingPermissions('ERP_ADMIN', ['users.manage', 'roles.manage', 'settings.manage'], (p) => hrAdmin.has(p))).toEqual([
+      'roles.manage',
+      'settings.manage',
+    ]);
+  });
+
+  it('seul celui qui a TOUTES les permissions crée un super admin', () => {
+    expect(missingPermissions('SUPER_ADMIN', ['users.manage', 'cash.transfer', 'payroll.pay'], holds)).toEqual(['cash.transfer', 'payroll.pay']);
+    expect(missingPermissions('SUPER_ADMIN', ['users.manage', 'cash.transfer'], () => true)).toEqual([]);
+  });
+
+  it('le mot de passe choisi à l’acceptation fait 12 caractères minimum', () => {
+    const ok = { email: 'karim@exemple.dz', code: '482915', password: 'douze-caract' };
+    expect(Auth.AcceptInvitationBody.safeParse(ok).success).toBe(true);
+    expect(Auth.AcceptInvitationBody.safeParse({ ...ok, password: 'onze-caract' }).success).toBe(false);
+  });
+
+  it('le contrat d’invitation refuse un code de rôle mal formé et un champ inconnu', () => {
+    const ok = { email: 'karim@exemple.dz', displayName: 'Karim', roleCode: 'DISTRIBUTOR' };
+    expect(Auth.InviteStaffBody.parse(ok)).toMatchObject({ locale: 'fr' });
+    expect(Auth.InviteStaffBody.safeParse({ ...ok, roleCode: 'distributor; drop' }).success).toBe(false);
+    expect(Auth.InviteStaffBody.safeParse({ ...ok, password: 'x' }).success).toBe(false);
+  });
+});
+
+describe('suppression du compte', () => {
+  it('seul un compte client se supprime lui-même', () => {
+    expect(deletionBlockByRoles(['CUSTOMER'])).toBeNull();
+    expect(deletionBlockByRoles([])).toBeNull();
+    expect(deletionBlockByRoles(['CUSTOMER', 'DISTRIBUTOR'])).toBe('STAFF_ACCOUNT');
+    expect(deletionBlockByRoles(['COMPANY_ADMIN'])).toBe('STAFF_ACCOUNT');
+    expect(deletionBlockByRoles(['CUSTOMER', 'ARTISAN'])).toBe('ARTISAN_ACCOUNT');
+  });
+
+  it('l’adresse de remplacement est unique et jamais délivrable', () => {
+    const a = deletedEmail('019b1c2e-0000-7000-8000-000000000042');
+    expect(a).toMatch(/@deleted\.invalid$/);
+    expect(a).not.toBe(deletedEmail('019b1c2e-0000-7000-8000-000000000043'));
+    expect(Auth.DeleteAccountBody.safeParse({ password: '' }).success).toBe(false);
+  });
+});
+
+describe('changer son mot de passe', () => {
+  it('ancien et nouveau mot de passe obligatoires, nouveau 8 caractères minimum', () => {
+    expect(Auth.ChangePasswordBody.safeParse({ currentPassword: 'x', newPassword: 'nouveaumdp' }).success).toBe(true);
+    expect(Auth.ChangePasswordBody.safeParse({ currentPassword: 'x', newPassword: 'court' }).success).toBe(false);
+    expect(Auth.ChangePasswordBody.safeParse({ newPassword: 'nouveaumdp' }).success).toBe(false);
   });
 });
 

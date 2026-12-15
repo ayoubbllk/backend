@@ -1,16 +1,23 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AccountDeletion } from './application/account-deletion';
 import { ApprovalVerifier } from './application/approvals';
 import { Authenticate } from './application/authenticate';
 import { Credentials } from './application/credentials';
 import { Logout } from './application/logout';
+import { PasswordChange } from './application/password-change';
 import { PermissionResolver } from './application/permission-resolver';
 import { RefreshSession } from './application/refresh-session';
 import { RevocationList } from './application/revocation-list';
+import { RoleGrants } from './application/role-grants';
+import { ShopPasswordReset } from './application/shop-password-reset';
 import { ShopSignup } from './application/shop-signup';
+import { StaffInvitations } from './application/staff-invitations';
 import { IDENTITY_OPTIONS, type IdentityOptions } from './identity.options';
+import { createPasswordChangeController, ShopAccountController } from './interface/account.controller';
 import { createAuthController } from './interface/auth.controller';
 import { AuthGuard, PermissionGuard } from './interface/auth.guards';
 import { ShopSignupController } from './interface/shop-signup.controller';
+import { createAcceptInvitationController, ErpStaffInvitationsController } from './interface/staff-invitations.controller';
 import { PasswordHasher } from './infrastructure/passwords';
 import { TokenService } from './infrastructure/tokens';
 import { LoggingVerificationMailer, VerificationMailer } from './infrastructure/verification-mailer';
@@ -29,6 +36,13 @@ export class IdentityModule {
             createAuthController('MOBILE', 'mobile/v1'),
             createAuthController('WEB', 'shop/v1'),
             ShopSignupController,
+            ErpStaffInvitationsController,
+            ShopAccountController,
+            createPasswordChangeController('ERP', 'erp/v1'),
+            createPasswordChangeController('MOBILE', 'mobile/v1'),
+            createPasswordChangeController('WEB', 'shop/v1'),
+            createAcceptInvitationController('ERP', 'erp/v1'),
+            createAcceptInvitationController('MOBILE', 'mobile/v1'),
           ]
         : [],
       providers: [
@@ -43,12 +57,17 @@ export class IdentityModule {
         Credentials,
         ApprovalVerifier,
         ShopSignup,
+        ShopPasswordReset,
+        StaffInvitations,
+        AccountDeletion,
+        PasswordChange,
+        RoleGrants,
         // Provisoire : codes écrits dans les logs, en attendant le prestataire d'e-mail
         { provide: VerificationMailer, useClass: LoggingVerificationMailer },
         AuthGuard,
         PermissionGuard,
       ],
-      exports: [ApprovalVerifier, Credentials, AuthGuard, PermissionGuard, PermissionResolver, RevocationList, TokenService, PasswordHasher],
+      exports: [ApprovalVerifier, Credentials, RoleGrants, AuthGuard, PermissionGuard, PermissionResolver, RevocationList, TokenService, PasswordHasher],
     };
   }
 }

@@ -63,6 +63,73 @@ export type VerifyEmailBody = z.infer<typeof VerifyEmailBody>;
 export const ResendCodeBody = z.strictObject({ email: Email });
 export type ResendCodeBody = z.infer<typeof ResendCodeBody>;
 
+/** Mot de passe oublié : un code à 6 chiffres part par e-mail si l'adresse a un compte actif. */
+export const ForgotPasswordBody = z.strictObject({ email: Email });
+export type ForgotPasswordBody = z.infer<typeof ForgotPasswordBody>;
+
+export const ResetPasswordBody = z.strictObject({
+  email: Email,
+  code: z.string().regex(/^\d{6}$/),
+  newPassword: z.string().min(8).max(256).describe('8 caractères minimum pour un client, 12 pour un compte du personnel'),
+});
+export type ResetPasswordBody = z.infer<typeof ResetPasswordBody>;
+
+/**
+ * Invitation d'un employé depuis l'ERP (distributeur, admin, autre rôle du personnel).
+ * Le périmètre (agence, magasin, entrepôt) est celui du rôle attribué ; absent = toute la société.
+ */
+export const InviteStaffBody = z.strictObject({
+  email: Email,
+  displayName: z.string().trim().min(2).max(120),
+  phone: PhoneE164.optional(),
+  locale: Locale.default('fr'),
+  roleCode: z.string().regex(/^[A-Z][A-Z0-9_]{1,49}$/).describe('Ex. DISTRIBUTOR, COMPANY_ADMIN, CASHIER'),
+  branchId: Uuid.optional(),
+  storeId: Uuid.optional(),
+  warehouseId: Uuid.optional(),
+});
+export type InviteStaffBody = z.infer<typeof InviteStaffBody>;
+
+export const InvitationResponse = z.object({
+  userId: Uuid,
+  status: z
+    .enum(['INVITED', 'ROLE_ADDED'])
+    .describe('INVITED : code envoyé, le compte attend son mot de passe ; ROLE_ADDED : compte déjà actif, rôle ajouté sans e-mail'),
+  expiresIn: z.number().int().nullable().describe('Validité du code d’invitation, en secondes (null si ROLE_ADDED)'),
+});
+export type InvitationResponse = z.infer<typeof InvitationResponse>;
+
+/** L'invité choisit son mot de passe (12 caractères minimum : compte du personnel). */
+export const AcceptInvitationBody = z.strictObject({
+  email: Email,
+  code: z.string().regex(/^\d{6}$/),
+  password: z.string().min(12).max(256),
+});
+export type AcceptInvitationBody = z.infer<typeof AcceptInvitationBody>;
+
+/** Changement de mot de passe par l'utilisateur connecté (tous les types de compte). */
+export const ChangePasswordBody = z.strictObject({
+  currentPassword: z.string().min(1).max(256),
+  newPassword: z.string().min(8).max(256).describe('8 caractères minimum pour un client, 12 pour un compte du personnel'),
+});
+export type ChangePasswordBody = z.infer<typeof ChangePasswordBody>;
+
+/**
+ * Suppression du compte par son titulaire (exigée par l'App Store et Google Play).
+ * Le mot de passe est redemandé : un téléphone laissé ouvert ne suffit pas.
+ */
+export const DeleteAccountBody = z.strictObject({ password: z.string().min(1).max(256) });
+export type DeleteAccountBody = z.infer<typeof DeleteAccountBody>;
+
+/** Raisons d'un refus ACCOUNT_DELETION_BLOCKED (détail `reason` de l'erreur). */
+export const AccountDeletionBlockReason = z.enum([
+  'OPEN_ORDERS', // commande en cours : attendre la livraison ou l'annuler
+  'BALANCE_NOT_ZERO', // le client doit de l'argent ou a un avoir
+  'STAFF_ACCOUNT', // compte du personnel : c'est l'administrateur qui le désactive
+  'ARTISAN_ACCOUNT', // artisan (demande envoyée ou validée) : la suppression du profil artisan n'est pas encore branchée
+]);
+export type AccountDeletionBlockReason = z.infer<typeof AccountDeletionBlockReason>;
+
 /** Réponse identique que l'e-mail soit nouveau ou déjà inscrit : rien ne révèle l'existence d'un compte. */
 export const CodeSentResponse = z.object({
   status: z.literal('CODE_SENT'),

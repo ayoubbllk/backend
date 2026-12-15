@@ -42,8 +42,15 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 | POST | `/shop/v1/auth/register` | ✅ branche (202 ; compte PENDING + code 6 chiffres par e-mail, 10 min, 5 essais) | signup |
 | POST | `/shop/v1/auth/verify-email` | ✅ branche (204 ; compte ACTIVE, fiche client reprise par téléphone ou créée, rôle CUSTOMER ; puis `login`) | otp |
 | POST | `/shop/v1/auth/resend-code` | ✅ branche (202) | otp |
-| POST | `/shop/v1/auth/password/forgot` | ❌ (même table de codes, `purpose` = PASSWORD_RESET) | forgot_password |
-| POST | `/shop/v1/auth/password/reset` | ❌ | reset_password |
+| POST | `/shop/v1/auth/forgot-password` | ✅ branche (202, même réponse que l'adresse ait un compte ou non) | forgot_password |
+| POST | `/shop/v1/auth/reset-password` | ✅ branche (204 ; `{email, code, newPassword}` ; déconnecte toutes les sessions → refaire login) | reset_password |
+| POST | `/shop/v1/auth/change-password` (et `/mobile/v1/…`, `/erp/v1/…`) | ✅ branche (204 ; `{currentPassword, newPassword}` ; 8 car. client / 12 personnel ; la session en cours reste ouverte, les autres appareils sont déconnectés) | change_password |
+| POST | `/shop/v1/account/delete` | ✅ branche (204 ; `{password}` ; exigé par App Store / Play Store). Refus 409 `ACCOUNT_DELETION_BLOCKED`, `details.reason` : `OPEN_ORDERS`, `BALANCE_NOT_ZERO`, `STAFF_ACCOUNT`, `ARTISAN_ACCOUNT` (dès qu'une demande artisan existe ; provisoire, en attendant l'effacement du profil artisan). Succès : l'app efface ses jetons | delete_account |
+| POST | `/mobile/v1/auth/accept-invitation` | ✅ branche (204 ; `{email, code, password}` 12 car. min ; code valable 72 h ; ensuite `/mobile/v1/auth/login`) | accept_invitation (distributeur, admin entreprise) |
+| POST | `/erp/v1/auth/accept-invitation` | ✅ branche (même chose côté ERP) | — |
+| POST | `/erp/v1/users/invitations` | ✅ branche (201 ; permission `users.manage` ; écran ERP à faire par Ayoub) | — |
+
+> **Comptes du personnel** : pas d'inscription. L'admin invite depuis l'ERP (`roleCode` : DISTRIBUTOR, COMPANY_ADMIN…, périmètre agence/magasin/entrepôt optionnel) → code par e-mail → l'employé choisit son mot de passe dans l'app. Un admin des comptes donne les rôles métier mais pas plus de pouvoir d'administration que le sien ; seul un super admin crée un super admin. Les rôles CUSTOMER et ARTISAN ne s'obtiennent pas par invitation.
 | PUT | `/{shop,mobile}/v1/devices/push-token` | ❌ | — (FCM) |
 
 ## 2. Client : boutique (`/shop/v1`)
@@ -85,10 +92,17 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 
 **À confirmer :** « maintenance » est-il une demande de service d'un type particulier (`service_requests.type`) ou une entité à part ?
 
-## 4. Artisan (`/shop/v1/artisan`), module `artisan` à créer
+## 4. Artisan (`/shop/v1/artisan`), module `artisan` (créé, V027)
+
+**Devenir artisan** : l'artisan s'inscrit d'abord comme un client (`register` + `verify-email` + `login`), puis l'app enchaîne sur ce formulaire. En attendant la validation il achète comme un client ; validé, il reçoit le rôle ARTISAN (se reconnecter ou rafraîchir le jeton pour avoir les nouveaux droits).
 
 | Méthode | Route | Statut | Écran |
 | --- | --- | --- | --- |
+| GET | `/shop/v1/artisan/specialties` | ✅ branche (public : code, nom fr/ar, couleur, icône) | artisan_signup |
+| POST | `/shop/v1/artisan/application` | ✅ branche (`{businessName, bio?, specialtyCodes[1..5], areas[{wilayaCode, commune?}][1..10]}` ; modifiable en attente ; refusée → renvoyer la remet en attente ; 409 si déjà artisan) | artisan_signup |
+| GET | `/shop/v1/artisan/application` | ✅ branche (`status` PENDING / VERIFIED / REJECTED + `reviewNote` / SUSPENDED ; 404 si aucune demande) | artisan_pending |
+| GET | `/erp/v1/artisans/applications?status=PENDING` | ✅ branche (ERP, permission `artisans.verify`) | — (écran ERP d'Ayoub) |
+| POST | `/erp/v1/artisans/applications/{id}/verify` · `/reject` `{reason}` | ✅ branche (ERP ; refus toujours motivé) | — (écran ERP d'Ayoub) |
 | GET / PATCH | `/shop/v1/artisan/profile` | ❌ | artisan_profile |
 | POST | `/shop/v1/artisan/documents/upload-url` | ❌ (URL pré-signée) | artisan_profile |
 | GET | `/shop/v1/artisan/requests` | ❌ | artisan_requests |
@@ -101,32 +115,42 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 | POST | `/shop/v1/conversations/{id}/messages` | ❌ | artisan_messages |
 | GET | `/shop/v1/artisan/benefits` | ❌ (tarif artisan, stats d'achat) | artisan_shop |
 
-## 5. Distributeur (`/mobile/v1`), module `distribution` et moteur de sync à créer
+## 5. Distributeur (`/mobile/v1/distribution`), module `distribution` (créé, V028 + V029)
 
-La sync suit la section « Synchronisation mobile hors ligne » de l'architecture.
+Rôle DISTRIBUTOR. Le compte doit avoir un profil distributeur ACTIF (employé RH lié) : sinon 403. Une tournée, un arrêt ou une livraison d'un autre distributeur répond 404. Les actions envoient `occurredAt` (heure du téléphone, hors ligne possible).
 
-| Méthode | Route | Statut | Écran |
-| --- | --- | --- | --- |
-| GET | `/mobile/v1/sync/pull?since=&sets=catalog,prices,customers,route,vehicle_stock` | ❌ | démarrage, round |
-| POST | `/mobile/v1/sync/push` (50 opérations max) | ❌ | distributor_async |
-| GET | `/mobile/v1/routes/today` | ❌ (aussi dans le pull `route`) | round |
-| POST | `/mobile/v1/routes/{id}/start` | ❌ | round |
-| POST | `/mobile/v1/tracking/positions` | ❌ (lots de 30 à 60 points) | arrière-plan |
-| POST | `/mobile/v1/routes/{id}/reconciliation/submit` | ❌ | closing → closing_sent |
-| GET | `/mobile/v1/sales/{id}/receipt` | ❌ | receipt |
+Renvoi après coupure réseau : une action déjà faite répond la même chose sans rien refaire. Vente, retour et dépense portent un `clientOperationId` (UUIDv7 créé par le téléphone) ; la confirmation de livraison et la clôture utilisent l'identifiant de la livraison / de la tournée.
 
-Types d'opérations `sync/push` nécessaires :
+Ce que le téléphone ENVOIE est ici. La validation (chargement du camion, dépenses, rapprochement du soir, inspection des retours) se fait dans l'ERP (Ayoub) ; ses routes de lecture pour le mobile viendront ensuite.
 
-| `type` | Écran | Effet serveur |
-| --- | --- | --- |
-| `FIELD_SALE` | sale | vente + sortie VEHICLE → CUSTOMER + encaissement |
-| `FIELD_PAYMENT` | stop | encaissement sur le compte du client |
-| `STOP_VISITED` / `STOP_SKIPPED` | stop | statut de l'arrêt + motif |
-| `CUSTOMER_RETURN` | return | retour client vers le véhicule |
-| `EXPENSE` | expense | dépense payée par le portefeuille du distributeur (photo du justificatif) |
-| `VEHICLE_COUNT` | truck | comptage du véhicule |
+| Méthode | Route | Permission | Statut | Écran |
+| --- | --- | --- | --- | --- |
+| GET | `/mobile/v1/distribution/routes/today` | `routes.execute` | ✅ véhicule, zone, arrêts (client, adresse, lat/lng) et, par arrêt, les commandes à livrer avec leurs lignes ; 404 si pas de tournée | round |
+| GET | `/mobile/v1/distribution/routes/{id}` | `routes.execute` | ✅ | round |
+| POST | `/mobile/v1/distribution/routes/{id}/start` | `routes.execute` | ✅ LOADED → IN_PROGRESS (camion chargé dans l'ERP) | round |
+| POST | `/mobile/v1/distribution/stops/{id}/arrive` | `routes.execute` | ✅ | stop |
+| POST | `/mobile/v1/distribution/stops/{id}/complete` | `routes.execute` | ✅ `outcome` DONE / SKIPPED / FAILED ; `failureReason` obligatoire si FAILED (CUSTOMER_ABSENT, ADDRESS_NOT_FOUND, CUSTOMER_REFUSED, NO_MONEY, OTHER). DONE refusé tant qu'une livraison de l'arrêt n'est pas confirmée ; FAILED/SKIPPED met les livraisons en échec et la commande redevient « prête » | stop |
+| POST | `/mobile/v1/distribution/deliveries/{id}/confirm` | `deliveries.execute` | ✅ quantités remises par ligne (partielle possible), espèces encaissées, photo/signature (`proofAttachmentId`). Stock sorti du camion, espèces dans le portefeuille, facture + paiement au compte client, plafond de crédit vérifié | stop, delivery |
+| GET | `/mobile/v1/distribution/sale-offer?customerId=` | `field_sales.create` | ✅ articles du camion, quantité libre, unités de vente et prix du client | sale |
+| POST | `/mobile/v1/distribution/field-sales` | `field_sales.create` | ✅ `payment` CASH ou CREDIT (+ `cashAmount` d'acompte) ; répond le reçu. Crédit : client obligatoire, plafond par vente du distributeur et plafond du client. Prix affiché différent → 409 PRICE_CHANGED | sale |
+| GET | `/mobile/v1/distribution/field-sales/last` | `field_sales.create` | ✅ reçu de la dernière vente de la tournée | receipt |
+| GET | `/mobile/v1/distribution/field-sales/{id}` | `field_sales.create` | ✅ reçu (réimpression) | receipt |
+| GET | `/mobile/v1/distribution/returnable?customerId=` | `returns.manage` | ✅ lignes vendues au client depuis 30 jours, quantité encore reprenable (livraison partielle : ce qui a été remis) | return |
+| POST | `/mobile/v1/distribution/returns` | `returns.manage` | ✅ raison par ligne (CUSTOMER_REFUSAL, DAMAGED, DELIVERY_ERROR, OTHER) + note ; marchandise reçue dans le camion (statut RECEIVED), avoir décidé dans l'ERP | return |
+| GET | `/mobile/v1/distribution/expense-categories` | `expenses.submit` | ✅ | expense |
+| POST | `/mobile/v1/distribution/expenses` | `expenses.submit` | ✅ montant, catégorie, photo du ticket (`attachmentId`) ; statut SUBMITTED, validée dans l'ERP | expense |
+| GET | `/mobile/v1/distribution/routes/{id}/expenses` | `expenses.submit` | ✅ | expense, closing |
+| GET | `/mobile/v1/distribution/routes/{id}/closing` | `routes.execute` | ✅ arrêts faits / en échec / restants, livraisons en attente, espèces attendues, dépenses, stock par article (chargé, repris, vendu, livré, restant) | closing |
+| POST | `/mobile/v1/distribution/routes/{id}/submit` | `routes.execute` | ✅ espèces comptées + stock compté (facultatif) ; refusé s'il reste des livraisons en attente ; tournée → SUBMITTED, l'ERP valide | closing → closing_sent |
+| POST | `/mobile/v1/distribution/routes/{id}/events` | `routes.execute` | ✅ PAUSE, RESUME, NETWORK_LOST, NETWORK_RESTORED, GPS_DISABLED | arrière-plan |
+| POST | `/mobile/v1/distribution/routes/{id}/positions` | `routes.execute` | ✅ lots de 1 à 200 points ; renvoi sans doublon ; `{accepted, ignored}` | arrière-plan |
+| GET | `/mobile/v1/distribution/vehicle/stock` | `routes.execute` | ✅ stock du camion de la tournée du jour | truck |
+| POST | envoi de photo (preuve de livraison, ticket de dépense) | | ❌ route d'upload `core.attachments` à faire | stop, expense |
+| GET/POST | `/mobile/v1/sync/pull`, `/mobile/v1/sync/push` | | ❌ pas nécessaire au départ : chaque envoi ci-dessus se rejoue sans doublon | distributor_async |
 
-`EXPENSE` s'écrit dans `finance.expenses` (colonne `route_id`, justificatif `attachment_id`, statut `SUBMITTED` puis validation `expenses.approve`).
+Événements publiés pour l'ERP : `distribution.delivery.confirmed`, `distribution.delivery.failed`, `distribution.return.received`, `distribution.expense.submitted`, `distribution.route.submitted`, et `sales.order.completed` (canal DISTRIBUTION) pour chaque vente terrain.
+
+Numéros : série `TRN-<code agence>` (ex. `CMD-TRN-ALG-2026/000001`, `PAY-TRN-…`, `RET-TRN-…`).
 
 ## 6. Superviseur société (`/mobile/v1/supervisor`)
 

@@ -29,6 +29,11 @@ export interface EventCatalog {
   'pos.session.approved': { sessionId: string; terminalId: string };
   'identity.permissions.changed': { userId: string };
   'identity.session.revoked': { sessionIds: string[]; reason: string };
+  'distribution.delivery.confirmed': { deliveryId: string; orderId: string; routeId: string; status: 'DELIVERED' | 'PARTIAL'; payments: string[] };
+  'distribution.delivery.failed': { deliveryId: string; orderId: string; reason: string };
+  'distribution.return.received': { returnId: string; orderId: string; routeId: string };
+  'distribution.expense.submitted': { expenseId: string; routeId: string; amount: string };
+  'distribution.route.submitted': { routeId: string; reconciliationId: string; cashDifference: string };
 }
 
 export type EventType = keyof EventCatalog;
@@ -48,6 +53,11 @@ export const EVENT_VERSIONS: { readonly [K in EventType]: number } = {
   'pos.session.approved': 1,
   'identity.permissions.changed': 1,
   'identity.session.revoked': 1,
+  'distribution.delivery.confirmed': 1,
+  'distribution.delivery.failed': 1,
+  'distribution.return.received': 1,
+  'distribution.expense.submitted': 1,
+  'distribution.route.submitted': 1,
 };
 
 /** Agrégat porteur de chaque événement (colonne core.outbox_events.aggregate_type). */
@@ -65,4 +75,9 @@ export const EVENT_AGGREGATES: { readonly [K in EventType]: string } = {
   'pos.session.approved': 'pos_session',
   'identity.permissions.changed': 'user',
   'identity.session.revoked': 'session',
+  'distribution.delivery.confirmed': 'delivery',
+  'distribution.delivery.failed': 'delivery',
+  'distribution.return.received': 'return',
+  'distribution.expense.submitted': 'expense',
+  'distribution.route.submitted': 'route',
 };

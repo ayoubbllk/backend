@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Locale } from '@erp/kernel';
 import { IDENTITY_OPTIONS, type IdentityOptions } from '../identity.options';
 
-export type VerificationPurpose = 'EMAIL_VERIFICATION' | 'PASSWORD_RESET';
+export type VerificationPurpose = 'EMAIL_VERIFICATION' | 'PASSWORD_RESET' | 'INVITATION';
 
 export interface VerificationMail {
   readonly to: string;
@@ -12,6 +12,8 @@ export interface VerificationMail {
   readonly purpose: VerificationPurpose;
   readonly code?: string;
   readonly expiresInMinutes?: number;
+  /** Invitation : nom de l'invité, pour la formule d'accueil. */
+  readonly displayName?: string;
 }
 
 /**

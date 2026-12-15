@@ -2,12 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { Auth } from '@erp/contracts';
 import { AppError, type Locale, newId, type RequestContext } from '@erp/kernel';
-import { sql } from 'kysely';
 import { ACCOUNT_PROVISIONER, type AccountProvisioner, Cache, type TraceInfo, type TxContext, UnitOfWork } from '../../platform';
 import { PasswordHasher } from '../infrastructure/passwords';
 import { VerificationMailer } from '../infrastructure/verification-mailer';
-import { CODE_MAX_ATTEMPTS, CODE_TTL_SECONDS, checkCode, codeHash, generateCode } from './verification-code';
-import { anonymousContext } from './contexts';
+import { CODE_TTL_SECONDS } from './verification-code';
+import { consumeCode, issueCode } from './verification-store';
+import { shopContext as buildShopContext } from './contexts';
 
 /** Compte technique qui attribue le rôle CUSTOMER (V025) : ck_ura_no_self_assign interdit l'auto-attribution. */
 export const SYSTEM_USER_ID = '00000000-0000-7000-8000-000000000001';
@@ -93,7 +93,8 @@ export class ShopSignup {
           .execute();
       }
 
-      const code = await this.issueCode(tx, userId, { displayName: cmd.displayName, phone: cmd.phone }, cmd.ip);
+      const payload: SignupPayload = { displayName: cmd.displayName, phone: cmd.phone };
+      const code = await issueCode(tx, userId, PURPOSE, payload, cmd.ip);
       return { kind: 'CODE', code, locale: cmd.locale };
     });
 
@@ -124,7 +125,7 @@ export class ShopSignup {
         .orderBy('created_at', 'desc')
         .executeTakeFirst();
       if (!last) return { kind: 'NONE' };
-      const code = await this.issueCode(tx, user.id, last.payload as unknown as SignupPayload, ip);
+      const code = await issueCode(tx, user.id, PURPOSE, last.payload as unknown as SignupPayload, ip);
       return { kind: 'CODE', code, locale: user.locale as Locale };
     });
 
@@ -147,33 +148,10 @@ export class ShopSignup {
         .executeTakeFirst();
       if (!user || user.status !== 'PENDING') return 'INVALID';
 
-      const stored = await tx.db
-        .selectFrom('core.verification_codes')
-        .select(['id', 'code_hash', 'expires_at', 'attempts', 'max_attempts', 'payload'])
-        .where('user_id', '=', user.id)
-        .where('purpose', '=', PURPOSE)
-        .where('consumed_at', 'is', null)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!stored) return 'EXPIRED';
+      const result = await consumeCode(tx, user.id, PURPOSE, cmd.code);
+      if (result.check !== 'OK') return result.check;
 
-      const check = checkCode(
-        { id: stored.id, codeHash: stored.code_hash, expiresAt: stored.expires_at, attempts: stored.attempts, maxAttempts: stored.max_attempts },
-        cmd.code,
-        new Date(),
-      );
-      if (check === 'INVALID') {
-        await tx.db
-          .updateTable('core.verification_codes')
-          .set((eb) => ({ attempts: eb('attempts', '+', 1) }))
-          .where('id', '=', stored.id)
-          .execute();
-        return 'INVALID';
-      }
-      if (check === 'EXPIRED') return 'EXPIRED';
-
-      const payload = stored.payload as unknown as SignupPayload;
-      await tx.db.updateTable('core.verification_codes').set({ consumed_at: sql<Date>`now()` }).where('id', '=', stored.id).execute();
+      const payload = result.payload as SignupPayload;
       await tx.db.updateTable('core.users').set({ status: 'ACTIVE' }).where('id', '=', user.id).execute();
       await provisioner.provision(tx, { userId: user.id, email: cmd.email, displayName: payload.displayName, phone: payload.phone });
       await this.grantCustomerRole(tx, user.id);
@@ -183,33 +161,6 @@ export class ShopSignup {
     if (outcome === 'INVALID') throw new AppError('VERIFICATION_CODE_INVALID');
     if (outcome === 'EXPIRED') throw new AppError('VERIFICATION_CODE_EXPIRED');
     await this.cache.del(`signup:verify:${cmd.email}`);
-  }
-
-  /** Un seul code actif par compte : le précédent est consommé avant d'émettre le nouveau. */
-  private async issueCode(tx: TxContext, userId: string, payload: SignupPayload, ip: string): Promise<string> {
-    await tx.db
-      .updateTable('core.verification_codes')
-      .set({ consumed_at: sql<Date>`now()` })
-      .where('user_id', '=', userId)
-      .where('purpose', '=', PURPOSE)
-      .where('consumed_at', 'is', null)
-      .execute();
-    const id = newId();
-    const code = generateCode();
-    await tx.db
-      .insertInto('core.verification_codes')
-      .values({
-        id,
-        user_id: userId,
-        purpose: PURPOSE,
-        code_hash: codeHash(id, code),
-        payload: JSON.stringify(payload),
-        expires_at: sql<Date>`now() + make_interval(secs => ${CODE_TTL_SECONDS})`,
-        max_attempts: CODE_MAX_ATTEMPTS,
-        ip,
-      })
-      .execute();
-    return code;
   }
 
   private async grantCustomerRole(tx: TxContext, userId: string): Promise<void> {
@@ -264,9 +215,8 @@ export class ShopSignup {
     if (hits !== null && hits > max) throw new AppError('RATE_LIMITED', undefined, { retryAfterSeconds: WINDOW_SECONDS });
   }
 
-  /** Transaction dans la société de la boutique : la RLS s'applique aux rôles et aux fiches client. */
   private shopContext(trace: TraceInfo, companyId: string, locale: Locale): RequestContext {
-    return { ...anonymousContext(trace, 'WEB', locale), actor: { kind: 'system', job: 'shop-signup' }, companyId, branchIds: '*' };
+    return buildShopContext(trace, companyId, locale, 'shop-signup');
   }
 
   /** Port fourni par le module de la boutique (identity ne dépend pas d'ecommerce). */

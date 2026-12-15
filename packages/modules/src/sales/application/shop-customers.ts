@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { AppError, newId } from '@erp/kernel';
 import { DocumentNumbering, type ShopAccountProfile, type TxContext } from '../../platform';
 
+/** Commandes qui bloquent la suppression du compte : ni livrées, ni annulées. */
+const OPEN_ORDER_STATUSES = ['PENDING', 'CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY'];
+export const DELETED_CUSTOMER_NAME = 'Client supprimé';
+
 /**
  * Fiches client des comptes créés depuis la boutique (site et application).
  *
@@ -62,6 +66,56 @@ export class ShopCustomers {
     await tx.db.insertInto('sales.customer_users').values({ customer_id: customerId, user_id: profile.userId, role: 'OWNER' }).execute();
     tx.outbox.publish('sales.customer.updated', { customerId }, { aggregateId: customerId });
     return { customerId };
+  }
+
+  /**
+   * Suppression du compte : la fiche particulier dont il est titulaire est
+   * anonymisée et archivée (les commandes et factures gardent leur numéro, plus le
+   * nom). Fiche entreprise partagée : seul le lien du compte est retiré.
+   */
+  async forget(tx: TxContext, userId: string): Promise<void> {
+    const links = await tx.db
+      .selectFrom('sales.customer_users as cu')
+      .innerJoin('sales.customers as c', 'c.id', 'cu.customer_id')
+      .select(['c.id', 'c.type', 'cu.role'])
+      .where('cu.user_id', '=', userId)
+      .forUpdate()
+      .execute();
+
+    const owned = links.filter((l) => l.role === 'OWNER' && l.type === 'INDIVIDUAL').map((l) => l.id);
+    if (owned.length > 0) {
+      const open = await tx.db
+        .selectFrom('sales.orders')
+        .select('id')
+        .where('customer_id', 'in', owned)
+        .where('status', 'in', OPEN_ORDER_STATUSES)
+        .executeTakeFirst();
+      if (open) throw new AppError('ACCOUNT_DELETION_BLOCKED', undefined, { reason: 'OPEN_ORDERS' });
+      const balance = await tx.db
+        .selectFrom('sales.customer_balances')
+        .select('balance')
+        .where('customer_id', 'in', owned)
+        .where('balance', '<>', '0')
+        .executeTakeFirst();
+      if (balance) throw new AppError('ACCOUNT_DELETION_BLOCKED', undefined, { reason: 'BALANCE_NOT_ZERO' });
+    }
+
+    await tx.db.deleteFrom('sales.customer_users').where('user_id', '=', userId).execute();
+    for (const customerId of owned) {
+      await tx.db
+        .updateTable('sales.customers')
+        // version : augmentée par le déclencheur de la table, comme pour les autres mises à jour.
+        .set({ display_name: DELETED_CUSTOMER_NAME, phone: null, email: null, status: 'ARCHIVED' })
+        .where('id', '=', customerId)
+        .execute();
+      // Adresses gardées (tournées et interventions passées y renvoient), sans rue ni téléphone.
+      await tx.db
+        .updateTable('sales.customer_addresses')
+        .set({ label: '—', address_line: '—', phone: null, geo: null, is_default: false })
+        .where('customer_id', '=', customerId)
+        .execute();
+      tx.outbox.publish('sales.customer.updated', { customerId }, { aggregateId: customerId });
+    }
   }
 
   /** Fiche particulier active de ce téléphone et son compte propriétaire éventuel. */

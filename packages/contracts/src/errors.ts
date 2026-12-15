@@ -24,6 +24,10 @@ export const ERRORS = {
   PAYLOAD_TOO_LARGE: { status: 413, title: { fr: 'Requête trop volumineuse', ar: 'الطلب كبير جدا' } },
   CONFLICT: { status: 409, title: { fr: 'Conflit', ar: 'تعارض' } },
   PHONE_ALREADY_USED: { status: 409, title: { fr: 'Ce numéro est déjà lié à un autre compte', ar: 'هذا الرقم مرتبط بحساب آخر' } },
+  ACCOUNT_DELETION_BLOCKED: {
+    status: 409,
+    title: { fr: 'Le compte ne peut pas être supprimé pour le moment', ar: 'لا يمكن حذف الحساب حاليا' },
+  },
   VERSION_CONFLICT: { status: 409, title: { fr: 'La ressource a été modifiée entre-temps', ar: 'تم تعديل المورد في الأثناء' } },
   IDEMPOTENCY_KEY_REUSED: { status: 409, title: { fr: "Clé d'idempotence déjà utilisée pour une autre requête", ar: 'مفتاح عدم التكرار مستعمل لطلب آخر' } },
   INVALID_TRANSITION: { status: 409, title: { fr: 'Changement de statut interdit', ar: 'تغيير الحالة غير مسموح' } },

@@ -1,7 +1,8 @@
 import { Auth } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 import { maskEmail } from './infrastructure/verification-mailer';
-import { minPasswordLength } from './application/shop-password-reset';
+import { minPasswordLength } from './application/password-policy';
+import { deletedEmail, deletionBlockByRoles } from './application/account-deletion';
 import { missingPermissions } from './application/staff-invitations';
 import { CODE_MAX_ATTEMPTS, checkCode, codeHash, generateCode, type StoredCode } from './application/verification-code';
 
@@ -116,6 +117,31 @@ describe('invitation des employés', () => {
     expect(Auth.InviteStaffBody.parse(ok)).toMatchObject({ locale: 'fr' });
     expect(Auth.InviteStaffBody.safeParse({ ...ok, roleCode: 'distributor; drop' }).success).toBe(false);
     expect(Auth.InviteStaffBody.safeParse({ ...ok, password: 'x' }).success).toBe(false);
+  });
+});
+
+describe('suppression du compte', () => {
+  it('seul un compte client se supprime lui-même', () => {
+    expect(deletionBlockByRoles(['CUSTOMER'])).toBeNull();
+    expect(deletionBlockByRoles([])).toBeNull();
+    expect(deletionBlockByRoles(['CUSTOMER', 'DISTRIBUTOR'])).toBe('STAFF_ACCOUNT');
+    expect(deletionBlockByRoles(['COMPANY_ADMIN'])).toBe('STAFF_ACCOUNT');
+    expect(deletionBlockByRoles(['CUSTOMER', 'ARTISAN'])).toBe('ARTISAN_ACCOUNT');
+  });
+
+  it('l’adresse de remplacement est unique et jamais délivrable', () => {
+    const a = deletedEmail('019b1c2e-0000-7000-8000-000000000042');
+    expect(a).toMatch(/@deleted\.invalid$/);
+    expect(a).not.toBe(deletedEmail('019b1c2e-0000-7000-8000-000000000043'));
+    expect(Auth.DeleteAccountBody.safeParse({ password: '' }).success).toBe(false);
+  });
+});
+
+describe('changer son mot de passe', () => {
+  it('ancien et nouveau mot de passe obligatoires, nouveau 8 caractères minimum', () => {
+    expect(Auth.ChangePasswordBody.safeParse({ currentPassword: 'x', newPassword: 'nouveaumdp' }).success).toBe(true);
+    expect(Auth.ChangePasswordBody.safeParse({ currentPassword: 'x', newPassword: 'court' }).success).toBe(false);
+    expect(Auth.ChangePasswordBody.safeParse({ newPassword: 'nouveaumdp' }).success).toBe(false);
   });
 });
 

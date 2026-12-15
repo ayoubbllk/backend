@@ -107,6 +107,29 @@ export const AcceptInvitationBody = z.strictObject({
 });
 export type AcceptInvitationBody = z.infer<typeof AcceptInvitationBody>;
 
+/** Changement de mot de passe par l'utilisateur connecté (tous les types de compte). */
+export const ChangePasswordBody = z.strictObject({
+  currentPassword: z.string().min(1).max(256),
+  newPassword: z.string().min(8).max(256).describe('8 caractères minimum pour un client, 12 pour un compte du personnel'),
+});
+export type ChangePasswordBody = z.infer<typeof ChangePasswordBody>;
+
+/**
+ * Suppression du compte par son titulaire (exigée par l'App Store et Google Play).
+ * Le mot de passe est redemandé : un téléphone laissé ouvert ne suffit pas.
+ */
+export const DeleteAccountBody = z.strictObject({ password: z.string().min(1).max(256) });
+export type DeleteAccountBody = z.infer<typeof DeleteAccountBody>;
+
+/** Raisons d'un refus ACCOUNT_DELETION_BLOCKED (détail `reason` de l'erreur). */
+export const AccountDeletionBlockReason = z.enum([
+  'OPEN_ORDERS', // commande en cours : attendre la livraison ou l'annuler
+  'BALANCE_NOT_ZERO', // le client doit de l'argent ou a un avoir
+  'STAFF_ACCOUNT', // compte du personnel : c'est l'administrateur qui le désactive
+  'ARTISAN_ACCOUNT', // provisoire : la suppression du profil artisan arrive avec l'inscription artisan
+]);
+export type AccountDeletionBlockReason = z.infer<typeof AccountDeletionBlockReason>;
+
 /** Réponse identique que l'e-mail soit nouveau ou déjà inscrit : rien ne révèle l'existence d'un compte. */
 export const CodeSentResponse = z.object({
   status: z.literal('CODE_SENT'),

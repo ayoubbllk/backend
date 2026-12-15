@@ -1,8 +1,10 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AccountDeletion } from './application/account-deletion';
 import { ApprovalVerifier } from './application/approvals';
 import { Authenticate } from './application/authenticate';
 import { Credentials } from './application/credentials';
 import { Logout } from './application/logout';
+import { PasswordChange } from './application/password-change';
 import { PermissionResolver } from './application/permission-resolver';
 import { RefreshSession } from './application/refresh-session';
 import { RevocationList } from './application/revocation-list';
@@ -10,6 +12,7 @@ import { ShopPasswordReset } from './application/shop-password-reset';
 import { ShopSignup } from './application/shop-signup';
 import { StaffInvitations } from './application/staff-invitations';
 import { IDENTITY_OPTIONS, type IdentityOptions } from './identity.options';
+import { createPasswordChangeController, ShopAccountController } from './interface/account.controller';
 import { createAuthController } from './interface/auth.controller';
 import { AuthGuard, PermissionGuard } from './interface/auth.guards';
 import { ShopSignupController } from './interface/shop-signup.controller';
@@ -33,6 +36,10 @@ export class IdentityModule {
             createAuthController('WEB', 'shop/v1'),
             ShopSignupController,
             ErpStaffInvitationsController,
+            ShopAccountController,
+            createPasswordChangeController('ERP', 'erp/v1'),
+            createPasswordChangeController('MOBILE', 'mobile/v1'),
+            createPasswordChangeController('WEB', 'shop/v1'),
             createAcceptInvitationController('ERP', 'erp/v1'),
             createAcceptInvitationController('MOBILE', 'mobile/v1'),
           ]
@@ -51,6 +58,8 @@ export class IdentityModule {
         ShopSignup,
         ShopPasswordReset,
         StaffInvitations,
+        AccountDeletion,
+        PasswordChange,
         // Provisoire : codes écrits dans les logs, en attendant le prestataire d'e-mail
         { provide: VerificationMailer, useClass: LoggingVerificationMailer },
         AuthGuard,

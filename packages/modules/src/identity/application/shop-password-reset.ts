@@ -7,6 +7,7 @@ import { ACCOUNT_PROVISIONER, type AccountProvisioner, Cache, type TraceInfo, Un
 import { PasswordHasher } from '../infrastructure/passwords';
 import { VerificationMailer } from '../infrastructure/verification-mailer';
 import { shopContext } from './contexts';
+import { hasStaffRole, minPasswordLength, tooShortError } from './password-policy';
 import { RevocationList } from './revocation-list';
 import { CODE_TTL_SECONDS } from './verification-code';
 import { consumeCode, issueCode } from './verification-store';
@@ -15,11 +16,6 @@ const PURPOSE = 'PASSWORD_RESET';
 const SEND_LIMIT = 5;
 const RESET_LIMIT = 10;
 const WINDOW_SECONDS = 15 * 60;
-
-/** Rôles « client » : au moindre autre rôle, le compte suit la règle du personnel (12 caractères). */
-const CUSTOMER_ROLES = ['CUSTOMER', 'ARTISAN'];
-const CUSTOMER_MIN_LENGTH = 8;
-const STAFF_MIN_LENGTH = 12;
 
 export interface ForgotPasswordCommand extends Auth.ForgotPasswordBody {
   readonly ip: string;
@@ -104,14 +100,7 @@ export class ShopPasswordReset {
       if (!user || user.status !== 'ACTIVE') return { kind: 'INVALID' };
 
       // Longueur vérifiée avant le code : un mot de passe refusé ne gaspille pas d'essai.
-      const staff = await tx.db
-        .selectFrom('core.user_role_assignments as ura')
-        .innerJoin('core.roles as r', 'r.id', 'ura.role_id')
-        .select('r.code')
-        .where('ura.user_id', '=', user.id)
-        .where('r.code', 'not in', CUSTOMER_ROLES)
-        .executeTakeFirst();
-      if (cmd.newPassword.length < minPasswordLength(staff !== undefined)) return { kind: 'TOO_SHORT' };
+      if (cmd.newPassword.length < minPasswordLength(await hasStaffRole(tx, user.id))) return { kind: 'TOO_SHORT' };
 
       const result = await consumeCode(tx, user.id, PURPOSE, cmd.code);
       if (result.check !== 'OK') return { kind: result.check };
@@ -138,9 +127,9 @@ export class ShopPasswordReset {
 
     if (outcome.kind !== 'OK') {
       if (outcome.kind === 'TOO_SHORT') {
-        throw new AppError('VALIDATION_FAILED', `Mot de passe : ${STAFF_MIN_LENGTH} caractères minimum`, {
-          errors: [{ path: 'body.newPassword', message: `${STAFF_MIN_LENGTH} caractères minimum pour ce compte`, code: 'too_small' }],
-        });
+        // Seul le personnel peut être trop court ici : le contrat impose déjà 8 caractères.
+        const error = tooShortError(minPasswordLength(true));
+        throw new AppError('VALIDATION_FAILED', error.message, error.details);
       }
       throw new AppError(outcome.kind === 'INVALID' ? 'VERIFICATION_CODE_INVALID' : 'VERIFICATION_CODE_EXPIRED');
     }
@@ -159,9 +148,4 @@ export class ShopPasswordReset {
     this.provisioner ??= this.moduleRef.get<AccountProvisioner>(ACCOUNT_PROVISIONER, { strict: false });
     return this.provisioner.companyId();
   }
-}
-
-/** Longueur minimale selon le type de compte. */
-export function minPasswordLength(isStaff: boolean): number {
-  return isStaff ? STAFF_MIN_LENGTH : CUSTOMER_MIN_LENGTH;
 }

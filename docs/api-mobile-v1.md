@@ -44,6 +44,8 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 | POST | `/shop/v1/auth/resend-code` | ✅ branche (202) | otp |
 | POST | `/shop/v1/auth/forgot-password` | ✅ branche (202, même réponse que l'adresse ait un compte ou non) | forgot_password |
 | POST | `/shop/v1/auth/reset-password` | ✅ branche (204 ; `{email, code, newPassword}` ; déconnecte toutes les sessions → refaire login) | reset_password |
+| POST | `/shop/v1/auth/change-password` (et `/mobile/v1/…`, `/erp/v1/…`) | ✅ branche (204 ; `{currentPassword, newPassword}` ; 8 car. client / 12 personnel ; la session en cours reste ouverte, les autres appareils sont déconnectés) | change_password |
+| POST | `/shop/v1/account/delete` | ✅ branche (204 ; `{password}` ; exigé par App Store / Play Store). Refus 409 `ACCOUNT_DELETION_BLOCKED`, `details.reason` : `OPEN_ORDERS`, `BALANCE_NOT_ZERO`, `STAFF_ACCOUNT`, `ARTISAN_ACCOUNT` (provisoire). Succès : l'app efface ses jetons | delete_account |
 | POST | `/mobile/v1/auth/accept-invitation` | ✅ branche (204 ; `{email, code, password}` 12 car. min ; code valable 72 h ; ensuite `/mobile/v1/auth/login`) | accept_invitation (distributeur, admin entreprise) |
 | POST | `/erp/v1/auth/accept-invitation` | ✅ branche (même chose côté ERP) | — |
 | POST | `/erp/v1/users/invitations` | ✅ branche (201 ; permission `users.manage` ; écran ERP à faire par Ayoub) | — |

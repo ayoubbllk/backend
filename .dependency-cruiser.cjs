@@ -8,16 +8,18 @@ const MODULES = 'packages/modules/src';
 
 /** Modules qu'un module n'a PAS le droit d'appeler (tableau « Appelle » du dossier). */
 const FORBIDDEN_CALLS = {
-  platform: ['identity', 'catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
-  identity: ['catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
-  catalog: ['identity', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
-  pricing: ['identity', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
-  inventory: ['identity', 'pricing', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
-  finance: ['identity', 'catalog', 'pricing', 'inventory', 'sales', 'pos', 'ecommerce', 'reporting'],
-  sales: ['identity', 'pos', 'ecommerce', 'reporting'],
-  pos: ['ecommerce', 'reporting'],
-  ecommerce: ['identity', 'pos', 'finance', 'reporting'],
-  reporting: ['identity', 'pos', 'ecommerce'],
+  platform: ['identity', 'catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan'],
+  identity: ['catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan'],
+  catalog: ['identity', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan'],
+  pricing: ['identity', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan'],
+  inventory: ['identity', 'pricing', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan'],
+  finance: ['identity', 'catalog', 'pricing', 'inventory', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan'],
+  sales: ['identity', 'pos', 'ecommerce', 'reporting', 'artisan'],
+  pos: ['ecommerce', 'reporting', 'artisan'],
+  ecommerce: ['identity', 'pos', 'finance', 'reporting', 'artisan'],
+  reporting: ['identity', 'pos', 'ecommerce', 'artisan'],
+  // Artisans : appelle identity (rôle ARTISAN à la validation) et sales (fiche client du compte).
+  artisan: ['catalog', 'pricing', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting'],
 };
 
 module.exports = {

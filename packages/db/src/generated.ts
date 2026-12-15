@@ -60,7 +60,15 @@ export interface ArtisanArtisanProfiles {
   id: Generated<string>;
   rating_avg: Generated<Numeric>;
   rating_count: Generated<number>;
+  /**
+   * Motif du refus ou de la suspension, affiché à l'artisan. Effacé quand la demande est renvoyée.
+   */
+  review_note: string | null;
   status: Generated<string>;
+  /**
+   * Envoi (ou nouvel envoi après refus) de la demande : ordre de la file d'attente de validation.
+   */
+  submitted_at: Generated<Timestamp>;
   tier: Generated<string>;
   updated_at: Generated<Timestamp>;
   updated_by: Generated<string | null>;
@@ -83,6 +91,8 @@ export interface ArtisanArtisanSpecialties {
   created_at: Generated<Timestamp>;
   created_by: Generated<string | null>;
   specialty_id: string;
+  updated_at: Generated<Timestamp>;
+  updated_by: Generated<string | null>;
 }
 
 export interface ArtisanAvailabilitySlots {
@@ -212,11 +222,15 @@ export interface ArtisanServiceRequests {
 
 export interface ArtisanSpecialties {
   code: string;
+  color: string | null;
   created_at: Generated<Timestamp>;
   created_by: Generated<string | null>;
+  icon_code: string | null;
   id: Generated<string>;
+  is_active: Generated<boolean>;
   name_ar: string;
   name_fr: string;
+  sort: Generated<number>;
   updated_at: Generated<Timestamp>;
   updated_by: Generated<string | null>;
 }

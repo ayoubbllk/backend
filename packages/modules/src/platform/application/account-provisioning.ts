@@ -33,3 +33,14 @@ export interface AccountProvisioner {
    */
   forget(tx: TxContext, userId: string): Promise<void>;
 }
+
+/**
+ * Port du module artisan, interrogé par la suppression de compte (identity ne
+ * lit pas les tables artisan) : tant que l'effacement du profil artisan n'est
+ * pas branché, un compte qui a un profil (même en attente) n'est pas supprimé.
+ */
+export const ARTISAN_ACCOUNTS = Symbol('ARTISAN_ACCOUNTS');
+
+export interface ArtisanAccounts {
+  hasProfile(tx: TxContext, userId: string): Promise<boolean>;
+}

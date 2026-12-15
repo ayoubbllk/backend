@@ -45,7 +45,7 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 | POST | `/shop/v1/auth/forgot-password` | ✅ branche (202, même réponse que l'adresse ait un compte ou non) | forgot_password |
 | POST | `/shop/v1/auth/reset-password` | ✅ branche (204 ; `{email, code, newPassword}` ; déconnecte toutes les sessions → refaire login) | reset_password |
 | POST | `/shop/v1/auth/change-password` (et `/mobile/v1/…`, `/erp/v1/…`) | ✅ branche (204 ; `{currentPassword, newPassword}` ; 8 car. client / 12 personnel ; la session en cours reste ouverte, les autres appareils sont déconnectés) | change_password |
-| POST | `/shop/v1/account/delete` | ✅ branche (204 ; `{password}` ; exigé par App Store / Play Store). Refus 409 `ACCOUNT_DELETION_BLOCKED`, `details.reason` : `OPEN_ORDERS`, `BALANCE_NOT_ZERO`, `STAFF_ACCOUNT`, `ARTISAN_ACCOUNT` (provisoire). Succès : l'app efface ses jetons | delete_account |
+| POST | `/shop/v1/account/delete` | ✅ branche (204 ; `{password}` ; exigé par App Store / Play Store). Refus 409 `ACCOUNT_DELETION_BLOCKED`, `details.reason` : `OPEN_ORDERS`, `BALANCE_NOT_ZERO`, `STAFF_ACCOUNT`, `ARTISAN_ACCOUNT` (dès qu'une demande artisan existe ; provisoire, en attendant l'effacement du profil artisan). Succès : l'app efface ses jetons | delete_account |
 | POST | `/mobile/v1/auth/accept-invitation` | ✅ branche (204 ; `{email, code, password}` 12 car. min ; code valable 72 h ; ensuite `/mobile/v1/auth/login`) | accept_invitation (distributeur, admin entreprise) |
 | POST | `/erp/v1/auth/accept-invitation` | ✅ branche (même chose côté ERP) | — |
 | POST | `/erp/v1/users/invitations` | ✅ branche (201 ; permission `users.manage` ; écran ERP à faire par Ayoub) | — |
@@ -92,10 +92,17 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 
 **À confirmer :** « maintenance » est-il une demande de service d'un type particulier (`service_requests.type`) ou une entité à part ?
 
-## 4. Artisan (`/shop/v1/artisan`), module `artisan` à créer
+## 4. Artisan (`/shop/v1/artisan`), module `artisan` (créé, V027)
+
+**Devenir artisan** : l'artisan s'inscrit d'abord comme un client (`register` + `verify-email` + `login`), puis l'app enchaîne sur ce formulaire. En attendant la validation il achète comme un client ; validé, il reçoit le rôle ARTISAN (se reconnecter ou rafraîchir le jeton pour avoir les nouveaux droits).
 
 | Méthode | Route | Statut | Écran |
 | --- | --- | --- | --- |
+| GET | `/shop/v1/artisan/specialties` | ✅ branche (public : code, nom fr/ar, couleur, icône) | artisan_signup |
+| POST | `/shop/v1/artisan/application` | ✅ branche (`{businessName, bio?, specialtyCodes[1..5], areas[{wilayaCode, commune?}][1..10]}` ; modifiable en attente ; refusée → renvoyer la remet en attente ; 409 si déjà artisan) | artisan_signup |
+| GET | `/shop/v1/artisan/application` | ✅ branche (`status` PENDING / VERIFIED / REJECTED + `reviewNote` / SUSPENDED ; 404 si aucune demande) | artisan_pending |
+| GET | `/erp/v1/artisans/applications?status=PENDING` | ✅ branche (ERP, permission `artisans.verify`) | — (écran ERP d'Ayoub) |
+| POST | `/erp/v1/artisans/applications/{id}/verify` · `/reject` `{reason}` | ✅ branche (ERP ; refus toujours motivé) | — (écran ERP d'Ayoub) |
 | GET / PATCH | `/shop/v1/artisan/profile` | ❌ | artisan_profile |
 | POST | `/shop/v1/artisan/documents/upload-url` | ❌ (URL pré-signée) | artisan_profile |
 | GET | `/shop/v1/artisan/requests` | ❌ | artisan_requests |

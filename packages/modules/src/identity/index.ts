@@ -4,6 +4,7 @@ export { ApprovalVerifier, type ApprovalInput } from './application/approvals';
 export { Credentials } from './application/credentials';
 export { PermissionResolver } from './application/permission-resolver';
 export { RevocationList } from './application/revocation-list';
+export { RoleGrants, type RoleGrant } from './application/role-grants';
 export { AuthGuard, PermissionGuard } from './interface/auth.guards';
 export { TokenService, type AccessClaims } from './infrastructure/tokens';
 export { PasswordHasher } from './infrastructure/passwords';

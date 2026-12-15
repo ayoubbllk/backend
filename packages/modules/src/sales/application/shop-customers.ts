@@ -68,6 +68,20 @@ export class ShopCustomers {
     return { customerId };
   }
 
+  /** Fiche client dont le compte est titulaire (OWNER), ou null. */
+  async ownedCustomerId(tx: TxContext, userId: string): Promise<string | null> {
+    const row = await tx.db
+      .selectFrom('sales.customer_users as cu')
+      .innerJoin('sales.customers as c', 'c.id', 'cu.customer_id')
+      .select('c.id')
+      .where('cu.user_id', '=', userId)
+      .where('cu.role', '=', 'OWNER')
+      .where('c.status', '<>', 'ARCHIVED')
+      .orderBy('c.id')
+      .executeTakeFirst();
+    return row?.id ?? null;
+  }
+
   /**
    * Suppression du compte : la fiche particulier dont il est titulaire est
    * anonymisée et archivée (les commandes et factures gardent leur numéro, plus le

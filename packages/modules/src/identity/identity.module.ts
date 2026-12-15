@@ -8,6 +8,7 @@ import { PasswordChange } from './application/password-change';
 import { PermissionResolver } from './application/permission-resolver';
 import { RefreshSession } from './application/refresh-session';
 import { RevocationList } from './application/revocation-list';
+import { RoleGrants } from './application/role-grants';
 import { ShopPasswordReset } from './application/shop-password-reset';
 import { ShopSignup } from './application/shop-signup';
 import { StaffInvitations } from './application/staff-invitations';
@@ -60,12 +61,13 @@ export class IdentityModule {
         StaffInvitations,
         AccountDeletion,
         PasswordChange,
+        RoleGrants,
         // Provisoire : codes écrits dans les logs, en attendant le prestataire d'e-mail
         { provide: VerificationMailer, useClass: LoggingVerificationMailer },
         AuthGuard,
         PermissionGuard,
       ],
-      exports: [ApprovalVerifier, Credentials, AuthGuard, PermissionGuard, PermissionResolver, RevocationList, TokenService, PasswordHasher],
+      exports: [ApprovalVerifier, Credentials, RoleGrants, AuthGuard, PermissionGuard, PermissionResolver, RevocationList, TokenService, PasswordHasher],
     };
   }
 }

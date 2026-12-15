@@ -7,4 +7,5 @@ export * from './finance';
 export * from './sales';
 export * from './pos';
 export * from './ecommerce';
+export * from './artisan';
 export * from './reporting';

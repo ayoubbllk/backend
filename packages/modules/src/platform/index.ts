@@ -17,7 +17,9 @@ export { DocumentNumbering, DOCUMENT_TYPES, type DocumentType } from './applicat
 export { Settings } from './application/settings';
 export {
   ACCOUNT_PROVISIONER,
+  ARTISAN_ACCOUNTS,
   type AccountProvisioner,
+  type ArtisanAccounts,
   type ShopAccountProfile,
 } from './application/account-provisioning';
 export { Database, type DatabaseOptions, type PoolConfig } from './infrastructure/database';

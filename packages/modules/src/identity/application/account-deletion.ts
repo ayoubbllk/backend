@@ -3,7 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import type { Auth } from '@erp/contracts';
 import { AppError, type RequestContext } from '@erp/kernel';
 import { sql } from 'kysely';
-import { ACCOUNT_PROVISIONER, type AccountProvisioner, Cache, UnitOfWork } from '../../platform';
+import { ACCOUNT_PROVISIONER, ARTISAN_ACCOUNTS, type AccountProvisioner, type ArtisanAccounts, Cache, UnitOfWork } from '../../platform';
 import { PasswordHasher } from '../infrastructure/passwords';
 import { RevocationList } from './revocation-list';
 
@@ -38,6 +38,7 @@ export function deletionBlockByRoles(roleCodes: readonly string[]): Auth.Account
 @Injectable()
 export class AccountDeletion {
   private provisioner: AccountProvisioner | null = null;
+  private artisanAccounts: ArtisanAccounts | null | undefined;
 
   constructor(
     private readonly uow: UnitOfWork,
@@ -73,6 +74,10 @@ export class AccountDeletion {
         .execute();
       const blocked = deletionBlockByRoles(roles.map((r) => r.code));
       if (blocked) throw new AppError('ACCOUNT_DELETION_BLOCKED', undefined, { reason: blocked });
+      // Demande « Devenir artisan » envoyée, même pas encore validée (rôle CUSTOMER seul).
+      if (await this.artisans()?.hasProfile(tx, userId)) {
+        throw new AppError('ACCOUNT_DELETION_BLOCKED', undefined, { reason: 'ARTISAN_ACCOUNT' });
+      }
 
       // Refus possible (commande en cours, solde non nul) : avant toute modification.
       await provisioner.forget(tx, userId);
@@ -122,5 +127,17 @@ export class AccountDeletion {
   private accounts(): AccountProvisioner {
     this.provisioner ??= this.moduleRef.get<AccountProvisioner>(ACCOUNT_PROVISIONER, { strict: false });
     return this.provisioner;
+  }
+
+  /** Port du module artisan ; absent (tests, application sans ce module) : aucun profil artisan. */
+  private artisans(): ArtisanAccounts | null {
+    if (this.artisanAccounts === undefined) {
+      try {
+        this.artisanAccounts = this.moduleRef.get<ArtisanAccounts>(ARTISAN_ACCOUNTS, { strict: false });
+      } catch {
+        this.artisanAccounts = null;
+      }
+    }
+    return this.artisanAccounts;
   }
 }

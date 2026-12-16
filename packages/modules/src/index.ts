@@ -8,3 +8,5 @@ export * from './sales';
 export * from './pos';
 export * from './ecommerce';
 export * from './reporting';
+export * from './organization';
+export * from './audit';

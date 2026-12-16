@@ -10,6 +10,12 @@ export const DOCUMENT_TYPES = {
   PAYMENT: 'PAY',
   CUSTOMER: 'CLI',
   STOCK_ADJUSTMENT: 'AJ',
+  STOCK_TRANSFER: 'TR',
+  STOCK_COUNT: 'INV',
+  PURCHASE_ORDER: 'BC',
+  GOODS_RECEIPT: 'BR',
+  RETURN: 'RET',
+  ROUTE: 'TRN',
 } as const;
 
 export type DocumentType = keyof typeof DOCUMENT_TYPES;

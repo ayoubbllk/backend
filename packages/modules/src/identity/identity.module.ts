@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AccessAdmin } from './application/access-admin';
 import { ApprovalVerifier } from './application/approvals';
 import { Authenticate } from './application/authenticate';
 import { Credentials } from './application/credentials';
@@ -7,6 +8,7 @@ import { PermissionResolver } from './application/permission-resolver';
 import { RefreshSession } from './application/refresh-session';
 import { RevocationList } from './application/revocation-list';
 import { IDENTITY_OPTIONS, type IdentityOptions } from './identity.options';
+import { AccessController } from './interface/access.controller';
 import { createAuthController } from './interface/auth.controller';
 import { AuthGuard, PermissionGuard } from './interface/auth.guards';
 import { PasswordHasher } from './infrastructure/passwords';
@@ -25,6 +27,7 @@ export class IdentityModule {
             createAuthController('POS', 'pos/v1'),
             createAuthController('MOBILE', 'mobile/v1'),
             createAuthController('WEB', 'shop/v1'),
+            AccessController,
           ]
         : [],
       providers: [
@@ -38,6 +41,7 @@ export class IdentityModule {
         Logout,
         Credentials,
         ApprovalVerifier,
+        AccessAdmin,
         AuthGuard,
         PermissionGuard,
       ],

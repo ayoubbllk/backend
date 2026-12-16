@@ -3,6 +3,7 @@ import { AppError, Money, newId, type Quantity } from '@erp/kernel';
 import { sql } from 'kysely';
 import type { DocumentTotals } from '../../pricing';
 import { DocumentNumbering, notFound, type TxContext } from '../../platform';
+import { refreshPaymentStatus } from './order-money';
 
 export type SalesChannel = 'POS' | 'WEB' | 'MOBILE' | 'DISTRIBUTION' | 'BACKOFFICE';
 export type OrderStatus = 'DRAFT' | 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
@@ -50,6 +51,17 @@ export interface SaleCustomer {
   readonly displayName: string;
   readonly defaultPriceListId: string | null;
   readonly snapshot: Record<string, string | null>;
+}
+
+export interface OnlineOrder {
+  readonly id: string;
+  readonly number: string;
+  readonly status: string;
+  readonly channel: 'WEB' | 'MOBILE';
+  readonly branchId: string;
+  readonly customerId: string;
+  readonly snapshot: Record<string, unknown>;
+  readonly lines: ReadonlyArray<{ id: string; variantId: string; quantity: string; quantityBase: string; unitCost: string; locationId: string | null }>;
 }
 
 export interface LedgerEntry {
@@ -103,6 +115,82 @@ export class SalesApi {
       .executeTakeFirst();
     if (!link) throw new AppError('FORBIDDEN', 'Aucune fiche client associée à ce compte');
     return this.customerForSale(tx, link.id);
+  }
+
+  /** Commande en ligne (WEB ou MOBILE) verrouillée, avec ses lignes. */
+  async lockOnlineOrder(tx: TxContext, orderId: string): Promise<OnlineOrder> {
+    const o = (
+      await sql<{ id: string; number: string; status: OrderStatus | 'PREPARING' | 'READY' | 'OUT_FOR_DELIVERY' | 'DELIVERED'; sales_channel: string; branch_id: string; customer_id: string; shipping_snapshot: Record<string, unknown> | null }>`
+        SELECT id, number, status, sales_channel, branch_id, customer_id, shipping_snapshot FROM sales.orders WHERE id = ${orderId}::uuid FOR UPDATE`.execute(tx.db)
+    ).rows[0];
+    if (!o) throw notFound('order');
+    if (o.sales_channel !== 'WEB' && o.sales_channel !== 'MOBILE') throw new AppError('BUSINESS_RULE_VIOLATED', 'Commande hors boutique en ligne');
+    const lines = await sql<{ id: string; variant_id: string; quantity: string; quantity_base: string; unit_cost_snapshot: string; fulfill_location_id: string | null }>`
+      SELECT id, variant_id, quantity::text, quantity_base::text, unit_cost_snapshot::text, fulfill_location_id FROM sales.order_lines WHERE order_id = ${orderId}::uuid ORDER BY line_no`.execute(tx.db);
+    return {
+      id: o.id,
+      number: o.number,
+      status: o.status,
+      channel: o.sales_channel,
+      branchId: o.branch_id,
+      customerId: o.customer_id,
+      snapshot: o.shipping_snapshot ?? {},
+      lines: lines.rows.map((l) => ({ id: l.id, variantId: l.variant_id, quantity: l.quantity, quantityBase: l.quantity_base, unitCost: l.unit_cost_snapshot, locationId: l.fulfill_location_id })),
+    };
+  }
+
+  /**
+   * Avancement d'une commande en ligne (transitions contrôlées par la base) : confirmation
+   * datée, coûts de sortie figés à l'expédition, livraison (commande exécutée, événement),
+   * annulation (événement).
+   */
+  async setOnlineOrderStatus(
+    tx: TxContext,
+    order: OnlineOrder,
+    status: 'CONFIRMED' | 'PREPARING' | 'READY' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'CANCELLED',
+    options: { lineCosts?: ReadonlyMap<string, string>; reason?: string } = {},
+  ): Promise<void> {
+    for (const [lineId, cost] of options.lineCosts ?? []) {
+      await tx.db.updateTable('sales.order_lines').set({ unit_cost_snapshot: cost }).where('id', '=', lineId).execute();
+    }
+    await sql`
+      UPDATE sales.orders SET status = ${status}
+        ${status === 'CONFIRMED' ? sql`, confirmed_at = now()` : sql``}
+        ${status === 'DELIVERED' ? sql`, fulfillment_status = 'FULFILLED'` : sql``}
+      WHERE id = ${order.id}::uuid`.execute(tx.db);
+    if (status === 'DELIVERED') {
+      tx.outbox.publish('sales.order.completed', { orderId: order.id, channel: order.channel, storeId: null }, { aggregateId: order.id, branchId: order.branchId });
+      await refreshPaymentStatus(tx, order.id);
+    }
+    if (status === 'CANCELLED') {
+      tx.outbox.publish('sales.order.cancelled', { orderId: order.id, reason: options.reason ?? 'Annulation de la commande en ligne' }, { aggregateId: order.id, branchId: order.branchId });
+    }
+  }
+
+  /** Fiche artisan : le client devient de type ARTISAN, son compte de connexion en est propriétaire. */
+  async linkArtisanCustomer(tx: TxContext, customerId: string, userId: string): Promise<void> {
+    const c = await this.customerForSale(tx, customerId);
+    if (c.status !== 'ACTIVE') throw new AppError('BUSINESS_RULE_VIOLATED', 'Client bloqué ou archivé');
+    await tx.db.updateTable('sales.customers').set({ type: 'ARTISAN' }).where('id', '=', customerId).execute();
+    await tx.db.insertInto('sales.customer_users').values({ customer_id: customerId, user_id: userId, role: 'OWNER' }).onConflict((oc) => oc.columns(['customer_id', 'user_id']).doNothing()).execute();
+  }
+
+  /** Liste de prix par défaut de la fiche client (palier artisan). */
+  async setDefaultPriceList(tx: TxContext, customerId: string, priceListId: string | null): Promise<void> {
+    await tx.db.updateTable('sales.customers').set({ default_price_list_id: priceListId }).where('id', '=', customerId).execute();
+    tx.outbox.publish('sales.customer.updated', { customerId }, { aggregateId: customerId });
+  }
+
+  /** Achats facturés par mois (factures émises moins avoirs émis) depuis une date. */
+  async invoicedByMonth(tx: TxContext, customerId: string, from: string): Promise<Array<{ period: string; total: Money; count: number }>> {
+    const rows = await sql<{ period: string; total: string; count: number }>`
+      SELECT to_char(issue_date, 'YYYY-MM') AS period,
+             coalesce(sum(CASE WHEN type = 'INVOICE' THEN grand_total ELSE -grand_total END), 0)::text AS total,
+             count(*) FILTER (WHERE type = 'INVOICE')::int AS count
+      FROM sales.invoices
+      WHERE customer_id = ${customerId}::uuid AND status = 'ISSUED' AND issue_date >= ${from}::date
+      GROUP BY 1 ORDER BY 1`.execute(tx.db);
+    return rows.rows.map((r) => ({ period: r.period, total: Money.of(r.total), count: r.count }));
   }
 
   /** Adresse de livraison du client, figée dans la commande. */
@@ -228,6 +316,40 @@ export class SalesApi {
         due_date: e.dueDate ?? null,
       }));
     if (rows.length > 0) await tx.db.insertInto('sales.customer_ledger_entries').values(rows).execute();
+  }
+
+  /** Commande livrable par une tournée : back-office confirmée (ou en préparation / prête), stock réservé. */
+  async deliverableOrder(tx: TxContext, orderId: string) {
+    const o = await tx.db
+      .selectFrom('sales.orders')
+      .select(['id', 'number', 'status', 'customer_id', 'branch_id', 'sales_channel', 'grand_total', 'shipping_snapshot'])
+      .where('id', '=', orderId)
+      .executeTakeFirst();
+    if (!o) throw notFound('order');
+    if (o.sales_channel !== 'BACKOFFICE' || !['CONFIRMED', 'PREPARING', 'READY'].includes(o.status)) {
+      throw new AppError('BUSINESS_RULE_VIOLATED', 'Seule une commande confirmée (non livrée) peut partir en tournée', { status: o.status });
+    }
+    const lines = await tx.db.selectFrom('sales.order_lines').select('id').where('order_id', '=', orderId).execute();
+    return { ...o, lineIds: lines.map((l) => l.id) };
+  }
+
+  /** Statut logistique d'une commande pendant une tournée (en livraison, revenue en « prête »). */
+  async setDeliveryStatus(tx: TxContext, orderId: string, status: 'OUT_FOR_DELIVERY' | 'READY'): Promise<void> {
+    await tx.db.updateTable('sales.orders').set({ status }).where('id', '=', orderId).where('status', 'in', ['CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY']).execute();
+  }
+
+  /** Livraison faite : coûts de sortie figés, commande livrée, statut de paiement recalculé. */
+  async markDelivered(tx: TxContext, orderId: string, costs: ReadonlyMap<string, string>): Promise<void> {
+    for (const [lineId, cost] of costs) await tx.db.updateTable('sales.order_lines').set({ unit_cost_snapshot: cost }).where('id', '=', lineId).execute();
+    await tx.db.updateTable('sales.orders').set({ status: 'DELIVERED', fulfillment_status: 'FULFILLED' }).where('id', '=', orderId).execute();
+    await refreshPaymentStatus(tx, orderId);
+  }
+
+  /** Encaissement à la livraison : écriture au registre client ; le paiement est créé par la trésorerie. */
+  async recordCollection(tx: TxContext, params: { orderId: string; customerId: string; paymentId: string; amount: Money }): Promise<void> {
+    await this.lockBalanceAndCheckCredit(tx, params.customerId, Money.zero());
+    await this.postLedger(tx, [{ customerId: params.customerId, type: 'PAYMENT', credit: params.amount, sourceType: 'PAYMENT', sourceId: params.paymentId }]);
+    await refreshPaymentStatus(tx, params.orderId);
   }
 
   async insertOrder(tx: TxContext, order: NewOrder): Promise<void> {

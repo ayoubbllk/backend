@@ -1,6 +1,7 @@
 import { Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { IdParam, Inventory, type Page, pageOf } from '@erp/contracts';
 import type { RequestContext } from '@erp/kernel';
+import { z } from 'zod';
 import { ApiSurface, Ctx, Doc, RequirePermission, RoutePriority, ZBody, ZParams, ZQuery } from '../../platform';
 import { StockAdjustments, StockQueries } from '../application/stock-adjustments';
 
@@ -18,6 +19,14 @@ export class ErpInventoryController {
   @Doc({ summary: 'Stock disponible par emplacement (agences autorisées)', response: pageOf(Inventory.StockLine) })
   list(@Ctx() ctx: RequestContext, @ZQuery(Inventory.StockListQuery) query: Inventory.StockListQuery): Promise<Page<Inventory.StockLine>> {
     return this.stock.list(ctx, query);
+  }
+
+  @Get('stock-adjustments')
+  @RequirePermission('stock.read')
+  @RoutePriority('P2')
+  @Doc({ summary: 'File des ajustements de stock', response: z.array(Inventory.StockAdjustmentSummary) })
+  adjustmentsList(@Ctx() ctx: RequestContext, @ZQuery(Inventory.AdjustmentListQuery) query: Inventory.AdjustmentListQuery): Promise<Inventory.StockAdjustmentSummary[]> {
+    return this.stock.adjustments(ctx, query);
   }
 
   @Post('stock-adjustments')

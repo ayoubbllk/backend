@@ -32,6 +32,8 @@ export interface UnitOfWorkOptions {
   readonly lockTimeoutMs?: number;
   /** Justification enregistrée par les triggers d'audit (app.reason). */
   readonly reason?: string;
+  /** Pool dédié : 'hr' pour le schéma hr (rôle hr_user). Par défaut, celui de la surface. */
+  readonly pool?: 'hr';
 }
 
 const MAX_ATTEMPTS = 3;
@@ -82,7 +84,7 @@ export class UnitOfWork {
   }
 
   private async attempt<T>(ctx: RequestContext, options: UnitOfWorkOptions, work: (tx: TxContext) => Promise<T>): Promise<T> {
-    const db = this.database.forSurface(ctx.surface);
+    const db = options.pool === 'hr' ? this.hrDb() : this.database.forSurface(ctx.surface);
     const statementTimeout = options.statementTimeoutMs ?? (ctx.surface === 'worker' ? 60_000 : 5_000);
     const lockTimeout = options.lockTimeoutMs ?? 2_000;
 
@@ -150,7 +152,13 @@ export class UnitOfWork {
   }
 
   /** Lecture dans le périmètre RLS de l'appelant (même contexte qu'une écriture, sans outbox). */
-  async read<T>(ctx: RequestContext, work: (db: Transaction<DB>) => Promise<T>): Promise<T> {
-    return this.run(ctx, {}, ({ db }) => work(db));
+  async read<T>(ctx: RequestContext, work: (db: Transaction<DB>) => Promise<T>, options: Pick<UnitOfWorkOptions, 'pool' | 'reason'> = {}): Promise<T> {
+    return this.run(ctx, options, ({ db }) => work(db));
+  }
+
+  private hrDb() {
+    const db = this.database.hr;
+    if (!db) throw new AppError('CONFIG_MISSING', 'Module RH non configuré : DATABASE_URL_HR (rôle hr_user) absente');
+    return db;
   }
 }

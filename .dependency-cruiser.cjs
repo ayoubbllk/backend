@@ -18,6 +18,12 @@ const FORBIDDEN_CALLS = {
   pos: ['ecommerce', 'reporting'],
   ecommerce: ['identity', 'pos', 'finance', 'reporting'],
   reporting: ['identity', 'pos', 'ecommerce'],
+  organization: ['identity', 'catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'audit'],
+  audit: ['identity', 'organization', 'catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
+  purchasing: ['identity', 'organization', 'pricing', 'sales', 'pos', 'ecommerce', 'reporting', 'audit', 'distribution'],
+  distribution: ['identity', 'organization', 'pricing', 'catalog', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'hr'],
+  hr: ['identity', 'organization', 'pricing', 'catalog', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'sales', 'inventory'],
+  artisan: ['identity', 'organization', 'pricing', 'catalog', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'distribution', 'hr'],
 };
 
 module.exports = {

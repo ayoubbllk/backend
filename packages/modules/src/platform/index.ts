@@ -47,6 +47,6 @@ export { ZodPipe, zodIssues, type FieldIssue } from './interface/http/zod-pipe';
 export { ProblemDetailsFilter, preferredLocale } from './interface/http/problem.filter';
 export { PriorityGuard, RateLimitGuard } from './interface/http/guards';
 export type { TraceInfo } from './interface/http/request';
-export { assertAllowed, notFound } from './application/authorization';
+export { assertAllowed, assertAllowedInBranch, notFound } from './application/authorization';
 export { encodeCursor, decodeCursor } from './application/cursor';
 export { likePattern } from './application/search';

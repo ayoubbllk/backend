@@ -60,7 +60,8 @@ export function buildOpenApi(discovery: DiscoveryService, scanner: MetadataScann
       const doc = (Reflect.getMetadata(ROUTE_DOC_KEY, handler) as RouteDoc | undefined) ?? {};
       const targets = [handler as never, metatype as never];
       const isPublic = reflector.getAllAndOverride<boolean>(PUBLIC_KEY, targets);
-      const permission = reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, targets);
+      const required = reflector.getAllAndOverride<string | readonly string[] | undefined>(PERMISSION_KEY, targets);
+      const permission = typeof required === 'string' ? required : required?.join(' | ');
       const surface = reflector.getAllAndOverride<string | undefined>(SURFACE_KEY, targets) ?? 'SYSTEM';
       const priority = reflector.getAllAndOverride<string | undefined>(PRIORITY_KEY, targets) ?? 'P2';
 

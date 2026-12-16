@@ -1,8 +1,10 @@
 import { Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { Catalog, IdParam, Pos } from '@erp/contracts';
 import type { RequestContext } from '@erp/kernel';
+import { z } from 'zod';
 import { ApiSurface, Ctx, Doc, IdempotencyKey, RequirePermission, RoutePriority, ZBody, ZParams, ZQuery } from '../../platform';
 import { ConfirmPosSale } from '../application/confirm-pos-sale';
+import { PosQueries } from '../application/pos-queries';
 import { PosSessions } from '../application/pos-sessions';
 
 /** Surface caisse : P0, jamais délestée. */
@@ -12,7 +14,24 @@ export class PosController {
   constructor(
     private readonly sessions: PosSessions,
     private readonly confirmSale: ConfirmPosSale,
+    private readonly queries: PosQueries,
   ) {}
+
+  @Get('terminals')
+  @RequirePermission('pos.sell')
+  @RoutePriority('P0')
+  @Doc({ summary: 'Postes de caisse accessibles et leur session en cours', response: z.array(Pos.PosTerminal) })
+  terminals(@Ctx() ctx: RequestContext): Promise<Pos.PosTerminal[]> {
+    return this.queries.terminals(ctx);
+  }
+
+  @Get('catalog/products')
+  @RequirePermission('pos.sell')
+  @RoutePriority('P0')
+  @Doc({ summary: 'Articles vendables du magasin du poste (prix serveur indicatif, stock du magasin)', response: z.array(Pos.PosProduct) })
+  products(@Ctx() ctx: RequestContext, @ZQuery(Pos.PosProductQuery) query: { terminalId: string; customerId?: string }): Promise<Pos.PosProduct[]> {
+    return this.queries.products(ctx, query.terminalId, query.customerId);
+  }
 
   @Post('sessions')
   @RequirePermission('pos.open_session')
@@ -70,11 +89,22 @@ export class PosController {
 }
 
 @ApiSurface('ERP')
-@Controller('erp/v1/pos-sessions')
+@Controller('erp/v1')
 export class ErpPosController {
-  constructor(private readonly sessions: PosSessions) {}
+  constructor(
+    private readonly sessions: PosSessions,
+    private readonly queries: PosQueries,
+  ) {}
 
-  @Post(':id/approve')
+  @Get('pos-sessions')
+  @RequirePermission('pos.approve_difference')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Sessions de caisse (pilotage et validation des clôtures)', response: z.array(Pos.PosSessionSummary) })
+  list(@Ctx() ctx: RequestContext, @ZQuery(Pos.PosSessionListQuery) query: Pos.PosSessionListQuery): Promise<Pos.PosSessionSummary[]> {
+    return this.queries.sessions(ctx, query);
+  }
+
+  @Post('pos-sessions/:id/approve')
   @HttpCode(200)
   @RequirePermission('pos.approve_difference')
   @RoutePriority('P2')

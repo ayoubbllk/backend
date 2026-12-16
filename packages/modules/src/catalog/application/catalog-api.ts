@@ -7,6 +7,7 @@ import type { TxContext } from '../../platform';
 export interface SellableVariant {
   readonly variantId: string;
   readonly productId: string;
+  readonly categoryId: string;
   readonly productUnitId: string;
   readonly sku: string;
   readonly name: string;
@@ -37,6 +38,7 @@ export class CatalogApi {
     const rows = await sql<{
       variant_id: string;
       product_id: string;
+      category_id: string;
       product_unit_id: string;
       sku: string;
       name: string;
@@ -48,7 +50,7 @@ export class CatalogApi {
       tracking: SellableVariant['tracking'];
       sellable: boolean;
     }>`
-      SELECT v.id AS variant_id, p.id AS product_id, pu.id AS product_unit_id, v.sku,
+      SELECT v.id AS variant_id, p.id AS product_id, p.category_id, pu.id AS product_unit_id, v.sku,
              coalesce(tl.name, tf.name, p.code) AS name,
              u.code AS unit_code, u.decimals AS unit_decimals, pu.factor, pu.is_sales_unit,
              tr.rate AS tax_rate, p.tracking,
@@ -67,6 +69,7 @@ export class CatalogApi {
         {
           variantId: r.variant_id,
           productId: r.product_id,
+          categoryId: r.category_id,
           productUnitId: r.product_unit_id,
           sku: r.sku,
           name: r.name,

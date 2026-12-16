@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Post, Put, Req, Res } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Post, Put, Req, Res } from '@nestjs/common';
 import { Catalog, Ecommerce, IdParam, type Page, pageOf } from '@erp/contracts';
 import type { RequestContext } from '@erp/kernel';
 import { CatalogQueries } from '../../catalog';
@@ -69,6 +69,15 @@ export class ShopController {
   @Doc({ summary: 'Retirer un article du panier', response: Ecommerce.CartResponse })
   removeItem(@Ctx() ctx: RequestContext, @ZParams(IdParam) params: { id: string }): Promise<Ecommerce.CartResponse> {
     return this.carts.removeItem(ctx, params.id);
+  }
+
+  @Post('checkout/quote')
+  @HttpCode(200)
+  @RequirePermission('shop.order')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Aperçu des totaux : promotions, code promo, frais de port et livraison offerte', response: Ecommerce.CheckoutQuote })
+  quote(@Ctx() ctx: RequestContext, @ZBody(Ecommerce.CheckoutQuoteBody) body: Ecommerce.CheckoutQuoteBody): Promise<Ecommerce.CheckoutQuote> {
+    return this.checkout.quote(ctx, body);
   }
 
   @Post('checkout')

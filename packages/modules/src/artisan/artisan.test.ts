@@ -28,12 +28,8 @@ describe('formulaire « Devenir artisan »', () => {
     expect(Artisan.ApplicationBody.safeParse({ ...valid, status: 'VERIFIED' }).success).toBe(false);
   });
 
-  it('un refus est toujours motivé', () => {
-    expect(Artisan.RejectBody.safeParse({ reason: '' }).success).toBe(false);
-    expect(Artisan.RejectBody.safeParse({ reason: 'Ajoutez votre carte d’artisan' }).success).toBe(true);
-  });
-
-  it('la file ERP montre par défaut les demandes en attente', () => {
-    expect(Artisan.ErpApplicationListQuery.parse({})).toMatchObject({ status: 'PENDING', limit: 50 });
+  it('un refus ERP est toujours motivé (motif affiché à l’artisan)', () => {
+    expect(Artisan.ReasonBody.safeParse({ reason: '' }).success).toBe(false);
+    expect(Artisan.ReasonBody.safeParse({ reason: 'Ajoutez votre carte d’artisan' }).success).toBe(true);
   });
 });

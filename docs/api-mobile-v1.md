@@ -101,8 +101,8 @@ Légende : ✅ existe · 🟡 existe en partie · ❌ à faire
 | GET | `/shop/v1/artisan/specialties` | ✅ branche (public : code, nom fr/ar, couleur, icône) | artisan_signup |
 | POST | `/shop/v1/artisan/application` | ✅ branche (`{businessName, bio?, specialtyCodes[1..5], areas[{wilayaCode, commune?}][1..10]}` ; modifiable en attente ; refusée → renvoyer la remet en attente ; 409 si déjà artisan) | artisan_signup |
 | GET | `/shop/v1/artisan/application` | ✅ branche (`status` PENDING / VERIFIED / REJECTED + `reviewNote` / SUSPENDED ; 404 si aucune demande) | artisan_pending |
-| GET | `/erp/v1/artisans/applications?status=PENDING` | ✅ branche (ERP, permission `artisans.verify`) | — (écran ERP d'Ayoub) |
-| POST | `/erp/v1/artisans/applications/{id}/verify` · `/reject` `{reason}` | ✅ branche (ERP ; refus toujours motivé) | — (écran ERP d'Ayoub) |
+| GET | `/erp/v1/artisans?status=PENDING` | ✅ (ERP d'Ayoub, permission `artisans.verify`) | — (écran ERP d'Ayoub) |
+| POST | `/erp/v1/artisans/{id}/verify` · `/reject` `{reason}` | ✅ (ERP d'Ayoub ; verify donne le rôle ARTISAN, le motif du refus est affiché à l'artisan) | — (écran ERP d'Ayoub) |
 | GET / PATCH | `/shop/v1/artisan/profile` | ❌ | artisan_profile |
 | POST | `/shop/v1/artisan/documents/upload-url` | ❌ (URL pré-signée) | artisan_profile |
 | GET | `/shop/v1/artisan/requests` | ❌ | artisan_requests |

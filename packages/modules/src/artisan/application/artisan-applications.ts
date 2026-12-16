@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { Artisan, Page } from '@erp/contracts';
+import type { Artisan } from '@erp/contracts';
 import { AppError, newId, type RequestContext, requireUserId } from '@erp/kernel';
 import type { DB } from '@erp/db';
 import { sql, type Transaction } from 'kysely';
-import { RoleGrants } from '../../identity';
-import { type ArtisanAccounts, decodeCursor, encodeCursor, notFound, type TxContext, UnitOfWork } from '../../platform';
+import { type ArtisanAccounts, notFound, type TxContext, UnitOfWork } from '../../platform';
 import { ShopCustomers } from '../../sales';
 
 type Db = Transaction<DB>;
@@ -41,15 +40,14 @@ const PROFILE_COLUMNS = [
  * corriger puis la renvoyer si elle est refusée. En attendant, il achète comme
  * un client.
  *
- * Côté ERP : la file des demandes ; valider attribue le rôle ARTISAN, refuser
- * exige un motif que l'artisan voit dans l'application.
+ * Côté ERP : validation par Artisans.action (erp/v1/artisans/:id/verify|reject) ;
+ * valider attribue le rôle ARTISAN, le motif d'un refus est affiché ici à l'artisan.
  */
 @Injectable()
 export class ArtisanApplications implements ArtisanAccounts {
   constructor(
     private readonly uow: UnitOfWork,
     private readonly customers: ShopCustomers,
-    private readonly roles: RoleGrants,
   ) {}
 
   specialties(ctx: RequestContext): Promise<Artisan.ApplicationSpecialty[]> {
@@ -148,76 +146,10 @@ export class ArtisanApplications implements ArtisanAccounts {
     });
   }
 
-  list(ctx: RequestContext, query: Artisan.ErpApplicationListQuery): Promise<Page<Artisan.ErpApplication>> {
-    const after = decodeCursor(query.cursor, 2);
-    return this.uow.read(ctx, async (db) => {
-      // Fiches client de la société (RLS) : une demande d'une autre société n'apparaît pas.
-      let q = db
-        .selectFrom('artisan.artisan_profiles as p')
-        .innerJoin('sales.customers as c', 'c.id', 'p.customer_id')
-        .select([...PROFILE_COLUMNS, 'c.email', 'c.phone'])
-        .where('p.status', '=', query.status)
-        .orderBy('p.submitted_at')
-        .orderBy('p.id')
-        .limit(query.limit + 1);
-      if (after) {
-        const [at, id] = after as [string, string];
-        q = q.where((eb) => eb.or([eb('p.submitted_at', '>', new Date(at)), eb.and([eb('p.submitted_at', '=', new Date(at)), eb('p.id', '>', id)])]));
-      }
-      const rows = await q.execute();
-      const page = rows.slice(0, query.limit);
-      const views = await this.views(db, page);
-      const last = page[page.length - 1];
-      return {
-        items: views.map((v, i) => ({ ...v, userId: page[i]!.user_id, customerId: page[i]!.customer_id, email: page[i]!.email, phone: page[i]!.phone })),
-        nextCursor: rows.length > query.limit && last ? encodeCursor([last.submitted_at.toISOString(), last.id]) : null,
-      };
-    });
-  }
-
-  async verify(ctx: RequestContext, id: string): Promise<void> {
-    const reviewerId = requireUserId(ctx);
-    await this.uow.run(ctx, { reason: 'Validation d’un artisan' }, async (tx) => {
-      const profile = await this.lockPending(tx, id);
-      if (profile.user_id === reviewerId) throw new AppError('SEGREGATION_OF_DUTIES');
-      await tx.db
-        .updateTable('artisan.artisan_profiles')
-        .set({ status: 'VERIFIED', verified_by: reviewerId, verified_at: sql<Date>`now()`, review_note: null })
-        .where('id', '=', id)
-        .execute();
-      await this.roles.grant(tx, { userId: profile.user_id, roleCode: 'ARTISAN', assignedBy: reviewerId, via: 'artisan-verification' });
-    });
-  }
-
-  async reject(ctx: RequestContext, id: string, body: Artisan.RejectBody): Promise<void> {
-    const reviewerId = requireUserId(ctx);
-    await this.uow.run(ctx, { reason: 'Refus d’une demande artisan' }, async (tx) => {
-      const profile = await this.lockPending(tx, id);
-      if (profile.user_id === reviewerId) throw new AppError('SEGREGATION_OF_DUTIES');
-      await tx.db.updateTable('artisan.artisan_profiles').set({ status: 'REJECTED', review_note: body.reason }).where('id', '=', id).execute();
-    });
-  }
-
   /** Port ARTISAN_ACCOUNTS : la suppression de compte refuse tant qu'un profil existe. */
   async hasProfile(tx: TxContext, userId: string): Promise<boolean> {
     const row = await tx.db.selectFrom('artisan.artisan_profiles').select('id').where('user_id', '=', userId).executeTakeFirst();
     return row !== undefined;
-  }
-
-  /** Demande en attente, verrouillée ; la fiche client doit être de la société (RLS) : sinon 404. */
-  private async lockPending(tx: TxContext, id: string): Promise<{ user_id: string }> {
-    const profile = await tx.db
-      .selectFrom('artisan.artisan_profiles as p')
-      .innerJoin('sales.customers as c', 'c.id', 'p.customer_id')
-      .select(['p.user_id', 'p.status'])
-      .where('p.id', '=', id)
-      .forUpdate('p')
-      .executeTakeFirst();
-    if (!profile) throw notFound('artisan_application');
-    if (profile.status !== 'PENDING') {
-      throw new AppError('INVALID_TRANSITION', 'Seule une demande en attente peut être validée ou refusée', { status: profile.status });
-    }
-    return profile;
   }
 
   private async profileById(db: Db, id: string): Promise<ProfileRow> {

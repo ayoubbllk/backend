@@ -272,19 +272,3 @@ export const Application = z.object({
 });
 export type Application = z.infer<typeof Application>;
 
-/** File de validation dans l'ERP (par défaut : demandes en attente, les plus anciennes d'abord). */
-export const ErpApplicationListQuery = CursorQuery.extend({ status: ApplicationStatus.default('PENDING') });
-export type ErpApplicationListQuery = z.infer<typeof ErpApplicationListQuery>;
-
-export const ErpApplication = Application.extend({
-  userId: Uuid,
-  customerId: Uuid,
-  email: z.string().nullable(),
-  phone: z.string().nullable(),
-});
-export type ErpApplication = z.infer<typeof ErpApplication>;
-
-export const RejectBody = z.strictObject({
-  reason: z.string().trim().min(3).max(1000).describe('Affiché à l’artisan : dites-lui quoi corriger'),
-});
-export type RejectBody = z.infer<typeof RejectBody>;

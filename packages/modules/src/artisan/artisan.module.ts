@@ -4,17 +4,17 @@ import { SalesModule } from '../sales';
 import { ArtisanApplications } from './application/artisan-applications';
 import { Artisans } from './application/artisans';
 import { ServiceRequests } from './application/requests';
-import { ErpArtisanController, ShopArtisanController } from './interface/artisan-application.controller';
+import { ShopArtisanController } from './interface/artisan-application.controller';
 import { ArtisanController } from './interface/artisan.controller';
 
 /**
  * Artisans : profils et vérification (accès au tarif artisan), zones, paliers,
  * demandes de service, devis, rendez-vous, avis (ERP) ; demande « Devenir
- * artisan » envoyée depuis l'application mobile et sa file de validation.
+ * artisan » envoyée depuis l'application (validée par l'action ERP verify).
  */
 @Module({
   imports: [SalesModule],
-  controllers: [ArtisanController, ShopArtisanController, ErpArtisanController],
+  controllers: [ArtisanController, ShopArtisanController],
   providers: [Artisans, ServiceRequests, ArtisanApplications, { provide: ARTISAN_ACCOUNTS, useExisting: ArtisanApplications }],
   exports: [ARTISAN_ACCOUNTS],
 })

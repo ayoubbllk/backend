@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Artisan } from '@erp/contracts';
 import { AppError, Money, type RequestContext, requireUserId } from '@erp/kernel';
 import { type RawBuilder, sql } from 'kysely';
+import { RoleGrants } from '../../identity';
 import { decodeCursor, encodeCursor, likePattern, notFound, type TxContext, UnitOfWork } from '../../platform';
 import { SalesApi } from '../../sales';
 
@@ -32,6 +33,7 @@ export class Artisans {
   constructor(
     private readonly uow: UnitOfWork,
     private readonly sales: SalesApi,
+    private readonly roles: RoleGrants,
   ) {}
 
   specialties(ctx: RequestContext): Promise<Artisan.Specialty[]> {
@@ -165,9 +167,14 @@ export class Artisans {
       if (action === 'verify' || action === 'reinstate') {
         // Séparation des tâches : l'accès au tarif artisan est accordé par une autre personne que l'inscripteur.
         if (p.created_by === userId || p.user_id === userId) throw new AppError('SEGREGATION_OF_DUTIES');
-        await sql`UPDATE artisan.artisan_profiles SET status = 'VERIFIED', verified_by = ${userId}::uuid, verified_at = now() WHERE id = ${id}::uuid`.execute(tx.db);
+        await sql`UPDATE artisan.artisan_profiles SET status = 'VERIFIED', verified_by = ${userId}::uuid, verified_at = now(), review_note = NULL WHERE id = ${id}::uuid`.execute(tx.db);
+        // Le compte de l'artisan reçoit le rôle ARTISAN : l'application mobile s'ouvre côté artisan.
+        await this.roles.grant(tx, { userId: p.user_id, roleCode: 'ARTISAN', assignedBy: userId, via: `artisan-${action}` });
         tx.outbox.publish('artisan.profile.verified', { artisanId: id, customerId: p.customer_id }, { aggregateId: id });
         await this.applyTier(tx, ctx, id);
+      } else if (action === 'reject') {
+        // Motif affiché à l'artisan dans l'application (« Devenir artisan »).
+        await sql`UPDATE artisan.artisan_profiles SET status = 'REJECTED', review_note = ${reason} WHERE id = ${id}::uuid`.execute(tx.db);
       } else {
         await sql`UPDATE artisan.artisan_profiles SET status = ${spec.to} WHERE id = ${id}::uuid`.execute(tx.db);
       }

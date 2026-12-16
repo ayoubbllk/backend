@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { AccountDeletion } from './application/account-deletion';
+import { AccessAdmin } from './application/access-admin';
 import { ApprovalVerifier } from './application/approvals';
 import { Authenticate } from './application/authenticate';
 import { Credentials } from './application/credentials';
@@ -14,6 +15,7 @@ import { ShopSignup } from './application/shop-signup';
 import { StaffInvitations } from './application/staff-invitations';
 import { IDENTITY_OPTIONS, type IdentityOptions } from './identity.options';
 import { createPasswordChangeController, ShopAccountController } from './interface/account.controller';
+import { AccessController } from './interface/access.controller';
 import { createAuthController } from './interface/auth.controller';
 import { AuthGuard, PermissionGuard } from './interface/auth.guards';
 import { ShopSignupController } from './interface/shop-signup.controller';
@@ -43,6 +45,7 @@ export class IdentityModule {
             createPasswordChangeController('WEB', 'shop/v1'),
             createAcceptInvitationController('ERP', 'erp/v1'),
             createAcceptInvitationController('MOBILE', 'mobile/v1'),
+            AccessController,
           ]
         : [],
       providers: [
@@ -64,6 +67,7 @@ export class IdentityModule {
         RoleGrants,
         // Provisoire : codes écrits dans les logs, en attendant le prestataire d'e-mail
         { provide: VerificationMailer, useClass: LoggingVerificationMailer },
+        AccessAdmin,
         AuthGuard,
         PermissionGuard,
       ],

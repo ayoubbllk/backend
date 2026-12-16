@@ -10,3 +10,5 @@ export * from './ecommerce';
 export * from './artisan';
 export * from './distribution';
 export * from './reporting';
+export * from './organization';
+export * from './audit';

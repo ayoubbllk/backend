@@ -88,11 +88,19 @@ export class ErpSalesController {
     return this.customers.balance(ctx, params.id);
   }
 
-  @Get('orders/:id')
+  @Get('orders')
   @RequirePermission('sales.read')
   @RoutePriority('P2')
-  @Doc({ summary: 'Commande (tous canaux)', response: Sales.OrderDetail })
-  order(@Ctx() ctx: RequestContext, @ZParams(IdParam) params: { id: string }): Promise<Sales.OrderDetail> {
-    return this.orders.get(ctx, params.id);
+  @Doc({ summary: 'Commandes, tous canaux (filtres, pagination par curseur)', response: pageOf(Sales.OrderSummary) })
+  listOrders(@Ctx() ctx: RequestContext, @ZQuery(Sales.OrderListQuery) query: Sales.OrderListQuery): Promise<Page<Sales.OrderSummary>> {
+    return this.orders.list(ctx, query);
+  }
+
+  @Get('dashboard')
+  @RequirePermission('sales.read')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Indicateurs du tableau de bord (période, périmètre de l’utilisateur)', response: Sales.DashboardSummary })
+  dashboard(@Ctx() ctx: RequestContext, @ZQuery(Sales.DashboardQuery) query: Sales.DashboardQuery): Promise<Sales.DashboardSummary> {
+    return this.orders.dashboard(ctx, query);
   }
 }

@@ -113,7 +113,7 @@ export class Carts {
     const quotes = await this.pricing.quote(
       tx,
       items.map((i) => ({ variantId: i.variant_id, productUnitId: i.product_unit_id, quantity: i.quantity })),
-      { customerId: cart.customerId, branchId: null },
+      { customerId: cart.customerId, branchId: null, channel: 'WEB' },
     );
     const units = await this.catalog.sellableUnits(
       tx,

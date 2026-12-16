@@ -24,6 +24,11 @@ export interface EventCatalog {
   'finance.payment.confirmed': { paymentId: string; orderId: string | null; amount: string; method: string };
   'inventory.adjustment.posted': { adjustmentId: string; locationId: string };
   'inventory.reservation.expired': { count: number };
+  'inventory.transfer.shipped': { transferId: string; fromLocationId: string; toLocationId: string };
+  'inventory.transfer.received': { transferId: string; toLocationId: string };
+  'inventory.count.posted': { countId: string; locationId: string };
+  'purchasing.order.approved': { purchaseOrderId: string };
+  'purchasing.receipt.validated': { receiptId: string; locationId: string };
   'pos.session.opened': { sessionId: string; terminalId: string };
   'pos.session.closed': { sessionId: string; terminalId: string; difference: string };
   'pos.session.approved': { sessionId: string; terminalId: string };
@@ -34,6 +39,10 @@ export interface EventCatalog {
   'distribution.return.received': { returnId: string; orderId: string; routeId: string };
   'distribution.expense.submitted': { expenseId: string; routeId: string; amount: string };
   'distribution.route.submitted': { routeId: string; reconciliationId: string; cashDifference: string };
+  'pricing.price_list.updated': { priceListId: string };
+  'catalog.product.updated': { productId: string };
+  'artisan.profile.verified': { artisanId: string; customerId: string };
+  'artisan.tier.changed': { artisanId: string; customerId: string; tier: 'STANDARD' | 'PREMIUM' };
 }
 
 export type EventType = keyof EventCatalog;
@@ -48,6 +57,11 @@ export const EVENT_VERSIONS: { readonly [K in EventType]: number } = {
   'finance.payment.confirmed': 1,
   'inventory.adjustment.posted': 1,
   'inventory.reservation.expired': 1,
+  'inventory.transfer.shipped': 1,
+  'inventory.transfer.received': 1,
+  'inventory.count.posted': 1,
+  'purchasing.order.approved': 1,
+  'purchasing.receipt.validated': 1,
   'pos.session.opened': 1,
   'pos.session.closed': 1,
   'pos.session.approved': 1,
@@ -58,6 +72,10 @@ export const EVENT_VERSIONS: { readonly [K in EventType]: number } = {
   'distribution.return.received': 1,
   'distribution.expense.submitted': 1,
   'distribution.route.submitted': 1,
+  'pricing.price_list.updated': 1,
+  'catalog.product.updated': 1,
+  'artisan.profile.verified': 1,
+  'artisan.tier.changed': 1,
 };
 
 /** Agrégat porteur de chaque événement (colonne core.outbox_events.aggregate_type). */
@@ -70,6 +88,11 @@ export const EVENT_AGGREGATES: { readonly [K in EventType]: string } = {
   'finance.payment.confirmed': 'payment',
   'inventory.adjustment.posted': 'stock_adjustment',
   'inventory.reservation.expired': 'reservation',
+  'inventory.transfer.shipped': 'stock_transfer',
+  'inventory.transfer.received': 'stock_transfer',
+  'inventory.count.posted': 'stock_count',
+  'purchasing.order.approved': 'purchase_order',
+  'purchasing.receipt.validated': 'goods_receipt',
   'pos.session.opened': 'pos_session',
   'pos.session.closed': 'pos_session',
   'pos.session.approved': 'pos_session',
@@ -80,4 +103,8 @@ export const EVENT_AGGREGATES: { readonly [K in EventType]: string } = {
   'distribution.return.received': 'return',
   'distribution.expense.submitted': 'expense',
   'distribution.route.submitted': 'route',
+  'pricing.price_list.updated': 'price_list',
+  'catalog.product.updated': 'product',
+  'artisan.profile.verified': 'artisan',
+  'artisan.tier.changed': 'artisan',
 };

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Inventory } from '@erp/contracts';
 import { AppError, Decimal, newId, Quantity, type RequestContext, requireUserId } from '@erp/kernel';
 import { sql } from 'kysely';
-import { assertAllowed, decodeCursor, DocumentNumbering, encodeCursor, notFound, type TxContext, UnitOfWork } from '../../platform';
+import { assertAllowed, decodeCursor, DocumentNumbering, encodeCursor, likePattern, notFound, type TxContext, UnitOfWork } from '../../platform';
 import { InventoryApi } from './inventory-api';
 
 const ADJUSTABLE_LOCATIONS = new Set(['WAREHOUSE', 'STORE', 'VEHICLE', 'QUARANTINE', 'DAMAGED']);
@@ -24,7 +24,7 @@ export class StockAdjustments {
     const userId = requireUserId(ctx);
     return this.uow.run(ctx, { reason: body.comment }, async (tx) => {
       const location = await this.location(tx, body.locationId);
-      assertAllowed(ctx, 'stock.adjust', { branchId: location.branch_id });
+      assertAllowed(ctx, 'stock.adjust', { branchId: location.branch_id, storeId: location.store_id, warehouseId: location.warehouse_id });
       if (!ADJUSTABLE_LOCATIONS.has(location.type)) {
         throw new AppError('INVALID_REFERENCE', 'Emplacement non ajustable', { locationId: body.locationId });
       }
@@ -71,7 +71,7 @@ export class StockAdjustments {
     return this.uow.run(ctx, { reason: body.reason }, async (tx) => {
       const adjustment = await this.lockForDecision(tx, id, approverId);
       const location = await this.location(tx, adjustment.location_id);
-      assertAllowed(ctx, 'stock.approve_adjustment', { branchId: location.branch_id });
+      assertAllowed(ctx, 'stock.approve_adjustment', { branchId: location.branch_id, storeId: location.store_id, warehouseId: location.warehouse_id });
 
       await tx.db.updateTable('inventory.stock_adjustments').set({ status: 'APPROVED', approved_by: approverId }).where('id', '=', id).execute();
 
@@ -122,7 +122,7 @@ export class StockAdjustments {
     return this.uow.run(ctx, { reason: body.reason }, async (tx) => {
       const adjustment = await this.lockForDecision(tx, id, approverId);
       const location = await this.location(tx, adjustment.location_id);
-      assertAllowed(ctx, 'stock.approve_adjustment', { branchId: location.branch_id });
+      assertAllowed(ctx, 'stock.approve_adjustment', { branchId: location.branch_id, storeId: location.store_id, warehouseId: location.warehouse_id });
       await tx.db.updateTable('inventory.stock_adjustments').set({ status: 'REJECTED', approved_by: approverId }).where('id', '=', id).execute();
       return this.load(tx, id);
     });
@@ -145,7 +145,7 @@ export class StockAdjustments {
     const location = await tx.db
       .selectFrom('inventory.stock_locations as l')
       .leftJoin('core.branches as b', 'b.id', 'l.branch_id')
-      .select(['l.id', 'l.type', 'l.branch_id', 'l.status', 'b.code as branch_code'])
+      .select(['l.id', 'l.type', 'l.branch_id', 'l.status', 'b.code as branch_code', 'l.store_id', 'l.warehouse_id'])
       .where('l.id', '=', id)
       .executeTakeFirst();
     if (!location || location.status !== 'ACTIVE') throw notFound('stock_location');
@@ -188,7 +188,17 @@ export class StockQueries {
     return this.uow.read(ctx, async (db) => {
       let q = db
         .selectFrom('inventory.v_stock_available as s')
+        .innerJoin('catalog.product_variants as v', 'v.id', 's.variant_id')
+        .innerJoin('catalog.products as p', 'p.id', 'v.product_id')
+        .leftJoin('catalog.product_translations as t', (join) => join.onRef('t.product_id', '=', 'p.id').on('t.locale', '=', ctx.locale))
+        .leftJoin('catalog.product_translations as tf', (join) => join.onRef('tf.product_id', '=', 'p.id').on('tf.locale', '=', 'fr'))
+        .leftJoin('inventory.product_batches as pb', 'pb.id', 's.batch_id')
         .select([
+          'pb.batch_number as batchNumber',
+          sql<string | null>`pb.expiry_date::text`.as('expiryDate'),
+          sql<string>`s.stock_value::text`.as('stockValue'),
+          'v.sku',
+          sql<string>`coalesce(t.name, tf.name, p.code)`.as('name'),
           's.location_id as locationId',
           's.location_code as locationCode',
           's.location_type as locationType',
@@ -211,6 +221,10 @@ export class StockQueries {
       if (query.locationId) q = q.where('s.location_id', '=', query.locationId);
       if (query.variantId) q = q.where('s.variant_id', '=', query.variantId);
       if (query.onlyAvailable) q = q.where('s.available', '>', '0');
+      if (query.search) {
+        const pattern = likePattern(query.search);
+        q = q.where((eb) => eb.or([eb('v.sku', 'ilike', pattern), eb('p.code', 'ilike', pattern), eb('t.name', 'ilike', pattern), eb('tf.name', 'ilike', pattern)]));
+      }
       const after = decodeCursor(query.cursor, 3);
       if (after) {
         const [location, variant, batch] = after as [string, string, string];
@@ -223,6 +237,47 @@ export class StockQueries {
         items,
         nextCursor: rows.length > query.limit && last ? encodeCursor([last.locationId, last.variantId, last.batchId ?? '']) : null,
       };
+    });
+  }
+  /** File des ajustements (validation par une autre personne que le demandeur). */
+  adjustments(ctx: RequestContext, query: Inventory.AdjustmentListQuery): Promise<Inventory.StockAdjustmentSummary[]> {
+    const branches = ctx.grants.branchesFor('stock.read');
+    return this.uow.read(ctx, async (db) => {
+      if (branches !== '*' && branches.length === 0) return [];
+      let q = db
+        .selectFrom('inventory.stock_adjustments as a')
+        .innerJoin('inventory.stock_locations as l', 'l.id', 'a.location_id')
+        .innerJoin('core.users as u', 'u.id', 'a.requested_by')
+        .select(['a.id', 'a.number', 'a.location_id', 'l.code as location_code', 'a.reason', 'a.status', 'a.requested_by', 'u.email', 'u.phone', 'a.created_at'])
+        .orderBy('a.created_at', 'desc')
+        .limit(query.limit);
+      if (branches !== '*') q = q.where('l.branch_id', 'in', branches);
+      if (query.status) q = q.where('a.status', '=', query.status);
+      const headers = await q.execute();
+      if (headers.length === 0) return [];
+      const lines = await db
+        .selectFrom('inventory.stock_adjustment_lines as x')
+        .innerJoin('catalog.product_variants as v', 'v.id', 'x.variant_id')
+        .innerJoin('catalog.products as p', 'p.id', 'v.product_id')
+        .leftJoin('catalog.product_translations as t', (join) => join.onRef('t.product_id', '=', 'p.id').on('t.locale', '=', 'fr'))
+        .select(['x.adjustment_id', 'x.variant_id', 'v.sku', sql<string>`coalesce(t.name, p.code)`.as('name'), 'x.qty_delta'])
+        .where('x.adjustment_id', 'in', headers.map((h) => h.id))
+        .orderBy('x.id')
+        .execute();
+      return headers.map((h) => ({
+        id: h.id,
+        number: h.number,
+        locationId: h.location_id,
+        locationCode: h.location_code,
+        reason: h.reason,
+        status: h.status as Inventory.StockAdjustmentSummary['status'],
+        requestedBy: h.requested_by,
+        requestedByName: h.email ?? h.phone ?? '—',
+        createdAt: h.created_at.toISOString(),
+        lines: lines
+          .filter((l) => l.adjustment_id === h.id)
+          .map((l) => ({ variantId: l.variant_id, sku: l.sku, name: l.name, qtyDelta: Quantity.of(l.qty_delta).toString() })),
+      }));
     });
   }
 }

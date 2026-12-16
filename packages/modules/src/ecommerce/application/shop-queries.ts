@@ -9,7 +9,7 @@ export class ShopQueries {
   constructor(private readonly uow: UnitOfWork) {}
 
   /** Modes de livraison proposés pour une wilaya (écran de livraison, avant le checkout). */
-  shippingRates(ctx: RequestContext, wilayaCode: number): Promise<Ecommerce.ShippingRate[]> {
+  shippingRates(ctx: RequestContext, wilayaCode: number): Promise<Ecommerce.ShopShippingRate[]> {
     return this.uow.read(ctx, async (db) => {
       const rows = await db
         .selectFrom('ecommerce.shipping_rates')
@@ -18,7 +18,7 @@ export class ShopQueries {
         .orderBy('fee')
         .execute();
       return rows.map((r) => ({
-        method: r.method as Ecommerce.ShippingRate['method'],
+        method: r.method as Ecommerce.ShopShippingRate['method'],
         fee: Money.of(r.fee).toString(),
         freeThreshold: r.free_threshold === null ? null : Money.of(r.free_threshold).toString(),
         delayDays: r.delay_days,

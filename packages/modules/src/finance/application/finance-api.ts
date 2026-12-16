@@ -81,6 +81,187 @@ export class FinanceApi {
     return recorded;
   }
 
+  /**
+   * Encaissement client hors caisse (règlement de factures) : paiement CONFIRMED
+   * affecté aux factures ; l'écriture de trésorerie est produite par la base.
+   */
+  async recordCustomerPayment(
+    tx: TxContext,
+    params: {
+      customerId: string;
+      cashAccountId: string;
+      method: PaymentMethod;
+      reference: string | null;
+      idempotencyKey: string;
+      series: string;
+      allocations: readonly { invoiceId: string; amount: Money }[];
+    },
+  ): Promise<{ id: string; number: string; amount: Money }> {
+    const total = params.allocations.reduce((sum, a) => sum.add(a.amount), Money.zero());
+    const id = newId();
+    const number = await this.numbering.next(tx, 'PAYMENT', params.series);
+    await tx.db
+      .insertInto('finance.payments')
+      .values({
+        id,
+        company_id: tx.ctx.companyId!,
+        number,
+        direction: 'IN',
+        party_type: 'CUSTOMER',
+        customer_id: params.customerId,
+        method: params.method,
+        amount: total.toString(),
+        status: 'CONFIRMED',
+        cash_account_id: params.cashAccountId,
+        reference: params.reference,
+        idempotency_key: params.idempotencyKey,
+      })
+      .execute();
+    await tx.db
+      .insertInto('finance.payment_allocations')
+      .values(params.allocations.map((a) => ({ payment_id: id, invoice_id: a.invoiceId, amount: a.amount.toString() })))
+      .execute();
+    tx.outbox.publish('finance.payment.confirmed', { paymentId: id, orderId: null, amount: total.toString(), method: params.method }, { aggregateId: id });
+    return { id, number, amount: total };
+  }
+
+  /** Remboursement client : paiement sortant CONFIRMED (solde contrôlé pour un coffre ou un tiroir). */
+  async recordRefundPayment(
+    tx: TxContext,
+    params: { customerId: string; cashAccountId: string; method: PaymentMethod; reference: string | null; amount: Money; idempotencyKey: string },
+  ): Promise<{ id: string; number: string }> {
+    const account = await this.account(tx, params.cashAccountId);
+    if (!account || account.status !== 'ACTIVE') throw new AppError('INVALID_REFERENCE', undefined, { field: 'cashAccountId' });
+    if (account.type === 'SAFE' || account.type === 'POS_DRAWER') {
+      const balance = await this.balance(tx, account.id);
+      if (balance.lt(params.amount)) throw new AppError('CASH_INSUFFICIENT', undefined, { balance: balance.toString(), amount: params.amount.toString() });
+    }
+    const id = newId();
+    const number = await this.numbering.next(tx, 'PAYMENT', 'RMB');
+    await tx.db
+      .insertInto('finance.payments')
+      .values({
+        id,
+        company_id: tx.ctx.companyId!,
+        number,
+        direction: 'OUT',
+        party_type: 'CUSTOMER',
+        customer_id: params.customerId,
+        method: params.method,
+        amount: params.amount.toString(),
+        status: 'CONFIRMED',
+        cash_account_id: params.cashAccountId,
+        reference: params.reference,
+        idempotency_key: params.idempotencyKey,
+      })
+      .execute();
+    return { id, number };
+  }
+
+  /** Versement à un salarié (avance, ou salaire affecté à son bulletin) : sortie confirmée, solde contrôlé hors banque. */
+  async recordEmployeePayment(
+    tx: TxContext,
+    params: { employeeId: string; cashAccountId: string; method: PaymentMethod; reference: string | null; amount: Money; idempotencyKey: string; payslipId?: string },
+  ): Promise<{ id: string; number: string }> {
+    const account = await this.account(tx, params.cashAccountId);
+    if (!account || account.status !== 'ACTIVE') throw new AppError('INVALID_REFERENCE', undefined, { field: 'cashAccountId' });
+    if (account.type !== 'BANK') {
+      const balance = await this.balance(tx, account.id);
+      if (balance.lt(params.amount)) throw new AppError('CASH_INSUFFICIENT', undefined, { balance: balance.toString(), amount: params.amount.toString() });
+    }
+    const id = newId();
+    const number = await this.numbering.next(tx, 'PAYMENT', 'SAL');
+    await tx.db
+      .insertInto('finance.payments')
+      .values({
+        id,
+        company_id: tx.ctx.companyId!,
+        number,
+        direction: 'OUT',
+        party_type: 'EMPLOYEE',
+        employee_id: params.employeeId,
+        method: params.method,
+        amount: params.amount.toString(),
+        status: 'CONFIRMED',
+        cash_account_id: params.cashAccountId,
+        reference: params.reference,
+        idempotency_key: params.idempotencyKey,
+      })
+      .execute();
+    if (params.payslipId) {
+      await tx.db.insertInto('finance.payment_allocations').values({ payment_id: id, payslip_id: params.payslipId, amount: params.amount.toString() }).execute();
+    }
+    return { id, number };
+  }
+
+  /**
+   * Paiement sortant à un fournisseur, en attente d'approbation (PENDING) : aucune
+   * écriture de trésorerie tant qu'il n'est pas confirmé. Affectations aux factures
+   * fournisseurs (la base interdit la suraffectation).
+   */
+  async createSupplierPayment(
+    tx: TxContext,
+    params: {
+      supplierId: string;
+      cashAccountId: string;
+      method: PaymentMethod;
+      reference: string | null;
+      idempotencyKey: string;
+      allocations: readonly { supplierInvoiceId: string; amount: Money }[];
+    },
+  ): Promise<{ id: string; number: string }> {
+    const total = params.allocations.reduce((sum, a) => sum.add(a.amount), Money.zero());
+    const id = newId();
+    const number = await this.numbering.next(tx, 'PAYMENT', 'FRN');
+    await tx.db
+      .insertInto('finance.payments')
+      .values({
+        id,
+        company_id: tx.ctx.companyId!,
+        number,
+        direction: 'OUT',
+        party_type: 'SUPPLIER',
+        supplier_id: params.supplierId,
+        method: params.method,
+        amount: total.toString(),
+        status: 'PENDING',
+        cash_account_id: params.cashAccountId,
+        reference: params.reference,
+        idempotency_key: params.idempotencyKey,
+      })
+      .execute();
+    await tx.db
+      .insertInto('finance.payment_allocations')
+      .values(params.allocations.map((a) => ({ payment_id: id, supplier_invoice_id: a.supplierInvoiceId, amount: a.amount.toString() })))
+      .execute();
+    return { id, number };
+  }
+
+  /**
+   * Confirmation d'un paiement sortant : contrôle du solde des comptes d'espèces
+   * (coffre, tiroir), puis CONFIRMED ; l'écriture de trésorerie est produite par la base.
+   */
+  async confirmOutgoing(tx: TxContext, paymentId: string): Promise<void> {
+    const payment = await tx.db
+      .selectFrom('finance.payments as p')
+      .innerJoin('finance.cash_accounts as a', 'a.id', 'p.cash_account_id')
+      .select(['p.amount', 'p.status', 'p.method', 'a.type', 'a.id as account_id'])
+      .where('p.id', '=', paymentId)
+      .executeTakeFirstOrThrow();
+    if (payment.type === 'SAFE' || payment.type === 'POS_DRAWER') {
+      const balance = await this.balance(tx, payment.account_id);
+      if (balance.lt(Money.of(payment.amount))) {
+        throw new AppError('CASH_INSUFFICIENT', undefined, { balance: balance.toString(), amount: payment.amount });
+      }
+    }
+    await tx.db.updateTable('finance.payments').set({ status: 'CONFIRMED' }).where('id', '=', paymentId).execute();
+    tx.outbox.publish('finance.payment.confirmed', { paymentId, orderId: null, amount: Money.of(payment.amount).toString(), method: payment.method }, { aggregateId: paymentId });
+  }
+
+  async cancelPayment(tx: TxContext, paymentId: string): Promise<void> {
+    await tx.db.updateTable('finance.payments').set({ status: 'CANCELLED' }).where('id', '=', paymentId).where('status', 'in', ['INITIATED', 'PENDING']).execute();
+  }
+
   /** Transfert entre comptes (deux écritures liées par transfer_group_id). Contrôle du solde sous verrou. */
   async transfer(tx: TxContext, params: { from: string; to: string; amount: Money; sourceType: CashSource; sourceId: string }): Promise<string> {
     const row = await sql<{ group_id: string }>`

@@ -59,7 +59,7 @@ export class ConfirmPosSale {
       assertAllowed(ctx, 'pos.sell', store);
 
       const customer = body.customerId ? await this.sales.customerForSale(tx, body.customerId) : null;
-      const lines = await this.pricing.priceLines(tx, body.lines, { customerId: customer?.id ?? null, branchId: session.branchId });
+      const lines = await this.pricing.priceLines(tx, body.lines, { customerId: customer?.id ?? null, branchId: session.branchId, channel: 'POS' });
       await this.checkDiscounts(tx, lines, store, approverId);
 
       const tenders: Tender[] = body.payments.map((p) => ({
@@ -172,13 +172,13 @@ export class ConfirmPosSale {
 
   /** Remise : permission « sales.discount » ; au-delà du plafond, PIN d'un responsable. */
   private async checkDiscounts(tx: TxContext, lines: readonly PricedLine[], store: { branchId: string; storeId: string }, approverId: string | null): Promise<void> {
-    const discounted = lines.filter((l) => l.amounts.discount.isPositive());
+    const discounted = lines.filter((l) => l.manualDiscount.isPositive());
     if (discounted.length === 0) return;
     if (!tx.ctx.grants.allows('sales.discount', store)) {
       throw new AppError('FORBIDDEN', 'Remise non autorisée', { permission: 'sales.discount' });
     }
     const cap = new Decimal(await this.settings.get(tx, 'pos.discount_cap_percent', DiscountCapSetting, '10'));
-    const overCap = discounted.filter((l) => discountPercent(l.amounts.gross, l.amounts.discount).gt(cap));
+    const overCap = discounted.filter((l) => discountPercent(l.amounts.gross, l.manualDiscount).gt(cap));
     if (overCap.length > 0 && !approverId) {
       throw new AppError('APPROVAL_REQUIRED', 'Remise au-delà du plafond du caissier', {
         capPercent: cap.toString(),

@@ -15,8 +15,12 @@ export interface DatabaseOptions {
   readonly shop?: PoolConfig;
   /** Lectures lourdes (rapports, exports). */
   readonly read?: PoolConfig;
+  /** Module RH : rôle hr_user, seul autorisé sur le schéma hr (cadrage §3). */
+  readonly hr?: PoolConfig;
   readonly applicationName: string;
 }
+
+type PoolName = 'ops' | 'shop' | 'read' | 'hr';
 
 export const DATABASE_OPTIONS = Symbol('DATABASE_OPTIONS');
 
@@ -27,14 +31,15 @@ export const DATABASE_OPTIONS = Symbol('DATABASE_OPTIONS');
 @Injectable()
 export class Database implements OnModuleDestroy {
   private readonly logger = new Logger(Database.name);
-  private readonly pools = new Map<'ops' | 'shop' | 'read', pg.Pool>();
-  private readonly dbs = new Map<'ops' | 'shop' | 'read', Kysely<DB>>();
+  private readonly pools = new Map<PoolName, pg.Pool>();
+  private readonly dbs = new Map<PoolName, Kysely<DB>>();
 
   constructor(@Inject(DATABASE_OPTIONS) options: DatabaseOptions) {
-    const entries: Array<['ops' | 'shop' | 'read', PoolConfig | undefined]> = [
+    const entries: Array<[PoolName, PoolConfig | undefined]> = [
       ['ops', options.ops],
       ['shop', options.shop],
       ['read', options.read],
+      ['hr', options.hr],
     ];
     for (const [name, config] of entries) {
       if (!config) continue;
@@ -59,6 +64,11 @@ export class Database implements OnModuleDestroy {
     const db = this.dbs.get('ops');
     if (!db) throw new Error('Pool ops non configuré');
     return db;
+  }
+
+  /** Pool RH (hr_user) ; absent si DATABASE_URL_HR n'est pas configurée. */
+  get hr(): Kysely<DB> | undefined {
+    return this.dbs.get('hr');
   }
 
   /** Handle des lectures lourdes : base principale au départ, réplique ensuite. */

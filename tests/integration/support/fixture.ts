@@ -168,15 +168,25 @@ export async function setupWorld(options: { stockA: number; terminalsA: number; 
 }
 
 export async function login(app: NestFastifyApplication, surface: 'pos' | 'erp' | 'shop', email: string): Promise<string> {
-  const response = await app.inject({
-    method: 'POST',
-    url: `/${surface}/v1/auth/login`,
-    payload: {
-      identifier: email,
-      password: PASSWORD,
-      ...(surface === 'pos' ? { device: { uid: `TEST-DEVICE-${email}`, platform: 'POS', appVersion: '1.0.0' } } : {}),
-    },
-  });
+  // Une adresse par compte : le plafond de connexions par IP (30/min) protège la production, pas la suite de tests.
+  const octet = [...email].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 250, 7) + 1;
+  const attempt = () =>
+    app.inject({
+      method: 'POST',
+      url: `/${surface}/v1/auth/login`,
+      remoteAddress: `10.0.${octet}.${(email.length % 250) + 1}`,
+      payload: {
+        identifier: email,
+        password: PASSWORD,
+        ...(surface === 'pos' ? { device: { uid: `TEST-DEVICE-${email}`, platform: 'POS', appVersion: '1.0.0' } } : {}),
+      },
+    });
+  // 503 SERVICE_OVERLOADED (délestage sur une machine chargée) : réessayer comme le ferait un client.
+  let response = await attempt();
+  for (let i = 0; i < 5 && response.statusCode === 503; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    response = await attempt();
+  }
   if (response.statusCode !== 200) throw new Error(`Connexion ${email} : ${response.statusCode} ${response.body}`);
   return (response.json() as { accessToken: string }).accessToken;
 }

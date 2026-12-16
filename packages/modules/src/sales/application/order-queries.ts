@@ -1,68 +1,116 @@
 import { Injectable } from '@nestjs/common';
-import type { Sales } from '@erp/contracts';
+import type { Page, Sales } from '@erp/contracts';
 import { Money, Quantity, type RequestContext } from '@erp/kernel';
-import { assertAllowed, notFound, UnitOfWork } from '../../platform';
+import { sql } from 'kysely';
+import { assertAllowed, decodeCursor, encodeCursor, likePattern, notFound, UnitOfWork } from '../../platform';
 
 /** Lecture d'une commande (tous canaux), dans le périmètre « sales.read » de l'utilisateur. */
 @Injectable()
 export class OrderQueries {
   constructor(private readonly uow: UnitOfWork) {}
 
-  get(ctx: RequestContext, id: string): Promise<Sales.OrderDetail> {
+  /** Liste des commandes, tous canaux, triée de la plus récente à la plus ancienne. */
+  list(ctx: RequestContext, query: Sales.OrderListQuery): Promise<Page<Sales.OrderSummary>> {
+    const branches = ctx.grants.branchesFor('sales.read');
+    const after = decodeCursor(query.cursor, 2);
     return this.uow.read(ctx, async (db) => {
-      const o = await db
-        .selectFrom('sales.orders')
+      if (branches !== '*' && branches.length === 0) return { items: [], nextCursor: null };
+      let q = db
+        .selectFrom('sales.orders as o')
+        .innerJoin('core.branches as b', 'b.id', 'o.branch_id')
+        .leftJoin('core.stores as st', 'st.id', 'o.store_id')
+        .leftJoin('sales.customers as c', 'c.id', 'o.customer_id')
         .select([
-          'id', 'number', 'sales_channel', 'status', 'payment_status', 'fulfillment_status', 'branch_id', 'store_id',
-          'customer_id', 'currency_code', 'subtotal', 'discount_total', 'tax_total', 'shipping_total', 'stamp_duty',
-          'grand_total', 'version', 'created_at', 'confirmed_at',
+          'o.id', 'o.number', 'o.sales_channel', 'o.status', 'o.payment_status', 'o.customer_id',
+          'c.display_name as customer_name', 'st.name as store_name', 'b.name as branch_name', 'o.grand_total', 'o.created_at',
         ])
-        .where('id', '=', id)
-        .executeTakeFirst();
-      if (!o) throw notFound('order');
-      assertAllowed(ctx, 'sales.read', { branchId: o.branch_id, storeId: o.store_id });
-
-      const lines = await db
-        .selectFrom('sales.order_lines')
-        .select(['id', 'line_no', 'variant_id', 'sku_snapshot', 'name_snapshot', 'quantity', 'unit_price', 'discount_amount', 'tax_rate_snapshot', 'line_total'])
-        .where('order_id', '=', id)
-        .orderBy('line_no')
-        .execute();
-
+        .orderBy('o.created_at', 'desc')
+        .orderBy('o.id', 'desc')
+        .limit(query.limit + 1);
+      if (branches !== '*') q = q.where('o.branch_id', 'in', branches);
+      if (query.status) q = q.where('o.status', '=', query.status);
+      if (query.channel) q = q.where('o.sales_channel', '=', query.channel);
+      if (query.customerId) q = q.where('o.customer_id', '=', query.customerId);
+      if (query.search) {
+        const pattern = likePattern(query.search);
+        q = q.where((eb) => eb.or([eb('o.number', 'ilike', pattern), eb('c.display_name', 'ilike', pattern)]));
+      }
+      if (after) {
+        const [createdAt, id] = after as [string, string];
+        q = q.where(sql<boolean>`(o.created_at, o.id) < (${createdAt}::timestamptz, ${id}::uuid)`);
+      }
+      const rows = await q.execute();
+      const page = rows.slice(0, query.limit);
+      const last = page[page.length - 1];
       return {
-        id: o.id,
-        number: o.number,
-        channel: o.sales_channel as Sales.OrderDetail['channel'],
-        status: o.status,
-        paymentStatus: o.payment_status,
-        fulfillmentStatus: o.fulfillment_status,
-        branchId: o.branch_id,
-        storeId: o.store_id,
-        customerId: o.customer_id,
-        currency: o.currency_code,
-        totals: {
-          subtotal: Money.of(o.subtotal).toString(),
-          discountTotal: Money.of(o.discount_total).toString(),
-          taxTotal: Money.of(o.tax_total).toString(),
-          shippingTotal: Money.of(o.shipping_total).toString(),
-          stampDuty: Money.of(o.stamp_duty).toString(),
+        items: page.map((o) => ({
+          id: o.id,
+          number: o.number,
+          channel: o.sales_channel as Sales.OrderSummary['channel'],
+          status: o.status as Sales.OrderSummary['status'],
+          paymentStatus: o.payment_status,
+          customerId: o.customer_id,
+          customerName: o.customer_name,
+          storeName: o.store_name,
+          branchName: o.branch_name,
           grandTotal: Money.of(o.grand_total).toString(),
-        },
-        version: o.version,
-        createdAt: o.created_at.toISOString(),
-        confirmedAt: o.confirmed_at?.toISOString() ?? null,
-        lines: lines.map((l) => ({
-          id: l.id,
-          lineNo: l.line_no,
-          variantId: l.variant_id,
-          sku: l.sku_snapshot,
-          name: l.name_snapshot,
-          quantity: Quantity.of(l.quantity).toString(),
-          unitPrice: Money.of(l.unit_price).toString(),
-          discountAmount: Money.of(l.discount_amount).toString(),
-          taxRate: l.tax_rate_snapshot,
-          lineTotal: Money.of(l.line_total).toString(),
+          createdAt: o.created_at.toISOString(),
         })),
+        nextCursor: rows.length > query.limit && last ? encodeCursor([last.created_at.toISOString(), last.id]) : null,
+      };
+    });
+  }
+
+  /** Indicateurs du tableau de bord sur la période (fuseau Africa/Algiers), comparés à la période précédente. */
+  dashboard(ctx: RequestContext, query: Sales.DashboardQuery): Promise<Sales.DashboardSummary> {
+    const branches = ctx.grants.branchesFor('sales.read');
+    const days = query.period === 'today' ? 1 : query.period === '7d' ? 7 : 30;
+    return this.uow.read(ctx, async (db) => {
+      const scope = branches === '*' ? sql`true` : branches.length === 0 ? sql`false` : sql`o.branch_id = ANY (${[...branches]}::uuid[])`;
+      const bounds = await sql<{ from: Date; to: Date; prev: Date }>`
+        SELECT (date_trunc('day', now() AT TIME ZONE 'Africa/Algiers') - make_interval(days => ${days - 1})) AT TIME ZONE 'Africa/Algiers' AS "from",
+               now() AS "to",
+               (date_trunc('day', now() AT TIME ZONE 'Africa/Algiers') - make_interval(days => ${2 * days - 1})) AT TIME ZONE 'Africa/Algiers' AS prev`.execute(db);
+      const { from, to, prev } = bounds.rows[0]!;
+      const sold = sql`o.status NOT IN ('DRAFT','PENDING','CANCELLED')`;
+
+      const totals = await sql<{ revenue: string; orders: string; collected: string; previous: string }>`
+        SELECT coalesce(sum(o.grand_total) FILTER (WHERE o.created_at >= ${from}), 0) AS revenue,
+               count(*) FILTER (WHERE o.created_at >= ${from}) AS orders,
+               coalesce(sum(o.grand_total) FILTER (WHERE o.created_at >= ${from} AND o.payment_status = 'PAID'), 0) AS collected,
+               coalesce(sum(o.grand_total) FILTER (WHERE o.created_at < ${from}), 0) AS previous
+        FROM sales.orders o
+        WHERE ${scope} AND ${sold} AND o.created_at >= ${prev}`.execute(db);
+      const byChannel = await sql<{ channel: string; revenue: string; orders: string }>`
+        SELECT o.sales_channel AS channel, sum(o.grand_total) AS revenue, count(*) AS orders
+        FROM sales.orders o WHERE ${scope} AND ${sold} AND o.created_at >= ${from}
+        GROUP BY 1 ORDER BY 2 DESC`.execute(db);
+      const byHour = await sql<{ hour: number; revenue: string }>`
+        SELECT extract(hour FROM o.created_at AT TIME ZONE 'Africa/Algiers')::int AS hour, sum(o.grand_total) AS revenue
+        FROM sales.orders o WHERE ${scope} AND ${sold} AND o.created_at >= ${from}
+        GROUP BY 1 ORDER BY 1`.execute(db);
+      const statuses = await sql<{ status: string; n: string }>`
+        SELECT o.status, count(*) AS n FROM sales.orders o WHERE ${scope} GROUP BY 1`.execute(db);
+
+      const t = totals.rows[0]!;
+      const orderCount = Number(t.orders);
+      const revenue = Money.of(t.revenue);
+      return {
+        period: query.period,
+        from: from.toISOString(),
+        to: to.toISOString(),
+        revenue: revenue.toString(),
+        orderCount,
+        averageBasket: orderCount > 0 ? revenue.div(orderCount).round().toString() : '0.00',
+        collected: Money.of(t.collected).toString(),
+        previousRevenue: Money.of(t.previous).toString(),
+        byChannel: byChannel.rows.map((r) => ({
+          channel: r.channel as Sales.OrderSummary['channel'],
+          revenue: Money.of(r.revenue).toString(),
+          orderCount: Number(r.orders),
+        })),
+        byHour: byHour.rows.map((r) => ({ hour: r.hour, revenue: Money.of(r.revenue).toString() })),
+        statusCounts: Object.fromEntries(statuses.rows.map((r) => [r.status, Number(r.n)])),
       };
     });
   }

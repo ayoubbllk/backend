@@ -36,6 +36,9 @@ export const ApiConfigSchema = BaseConfigSchema.extend({
   /** Lectures lourdes (rapports, exports) : base principale puis réplique, sans changer le code. */
   DATABASE_URL_READ: PostgresUrl.optional(),
   DB_POOL_READ_MAX: z.coerce.number().int().min(1).max(50).default(2),
+  /** Module RH (rôle hr_user, seul autorisé sur le schéma hr). Sans elle, les écrans RH répondent CONFIG_MISSING. */
+  DATABASE_URL_HR: PostgresUrl.optional(),
+  DB_POOL_HR_MAX: z.coerce.number().int().min(1).max(20).default(3),
   JWT_PRIVATE_KEY: z.string().min(1).describe('Clé privée EC P-256 (PEM, ou PEM encodé en base64)'),
   JWT_PUBLIC_KEY: z.string().min(1),
   JWT_KEY_ID: z.string().min(1).default('k1'),

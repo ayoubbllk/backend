@@ -8,21 +8,25 @@ const MODULES = 'packages/modules/src';
 
 /** Modules qu'un module n'a PAS le droit d'appeler (tableau « Appelle » du dossier). */
 const FORBIDDEN_CALLS = {
-  platform: ['identity', 'catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan', 'distribution'],
-  identity: ['catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan', 'distribution'],
-  catalog: ['identity', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan', 'distribution'],
-  pricing: ['identity', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan', 'distribution'],
-  inventory: ['identity', 'pricing', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan', 'distribution'],
-  finance: ['identity', 'catalog', 'pricing', 'inventory', 'sales', 'pos', 'ecommerce', 'reporting', 'artisan', 'distribution'],
-  sales: ['identity', 'pos', 'ecommerce', 'reporting', 'artisan', 'distribution'],
-  pos: ['ecommerce', 'reporting', 'artisan', 'distribution'],
-  ecommerce: ['identity', 'pos', 'finance', 'reporting', 'artisan', 'distribution'],
-  reporting: ['identity', 'pos', 'ecommerce', 'artisan', 'distribution'],
-  // Artisans : appelle identity (rôle ARTISAN à la validation) et sales (fiche client du compte).
-  artisan: ['catalog', 'pricing', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'distribution'],
-  // Distribution : livraison et vente terrain passent par pricing, inventory, finance et sales,
+  platform: ['identity', 'catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
+  identity: ['catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
+  catalog: ['identity', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
+  pricing: ['identity', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
+  inventory: ['identity', 'pricing', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
+  finance: ['identity', 'catalog', 'pricing', 'inventory', 'sales', 'pos', 'ecommerce', 'reporting'],
+  sales: ['identity', 'pos', 'ecommerce', 'reporting'],
+  pos: ['ecommerce', 'reporting'],
+  ecommerce: ['identity', 'pos', 'finance', 'reporting'],
+  reporting: ['identity', 'pos', 'ecommerce'],
+  organization: ['identity', 'catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting', 'audit'],
+  audit: ['identity', 'organization', 'catalog', 'pricing', 'inventory', 'finance', 'sales', 'pos', 'ecommerce', 'reporting'],
+  purchasing: ['identity', 'organization', 'pricing', 'sales', 'pos', 'ecommerce', 'reporting', 'audit', 'distribution'],
+  // Distribution : livraison et vente terrain (mobile) passent par pricing, inventory, finance et sales,
   // comme la caisse ; jamais par la caisse elle-même.
-  distribution: ['identity', 'catalog', 'pos', 'ecommerce', 'reporting', 'artisan'],
+  distribution: ['identity', 'organization', 'catalog', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'hr', 'artisan'],
+  hr: ['identity', 'organization', 'pricing', 'catalog', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'sales', 'inventory'],
+  // Artisans : appelle identity (rôle ARTISAN à la validation d'une candidature) et sales (fiche client).
+  artisan: ['organization', 'pricing', 'catalog', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'distribution', 'hr'],
 };
 
 module.exports = {

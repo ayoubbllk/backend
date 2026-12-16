@@ -1,6 +1,7 @@
 import { Controller, type DynamicModule, Get, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, DiscoveryModule, DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { ArtisanModule } from '@erp/modules/artisan';
+import { AuditModule } from '@erp/modules/audit';
 import { CatalogModule } from '@erp/modules/catalog';
 import { DistributionModule } from '@erp/modules/distribution';
 import { EcommerceModule } from '@erp/modules/ecommerce';
@@ -18,8 +19,11 @@ import {
   RateLimitGuard,
   RoutePriority,
 } from '@erp/modules/platform';
+import { OrganizationModule } from '@erp/modules/organization';
 import { PosModule } from '@erp/modules/pos';
 import { PricingModule } from '@erp/modules/pricing';
+import { PurchasingModule } from '@erp/modules/purchasing';
+import { HrModule } from '@erp/modules/hr';
 import { SalesModule } from '@erp/modules/sales';
 import { HealthController } from './health.controller';
 import { buildOpenApi } from './openapi';
@@ -60,6 +64,7 @@ export class AppModule {
             ops: { url: config.DATABASE_URL_OPS, max: config.DB_POOL_OPS_MAX },
             shop: { url: config.DATABASE_URL_SHOP ?? config.DATABASE_URL_OPS, max: config.DB_POOL_SHOP_MAX },
             read: { url: config.DATABASE_URL_READ ?? config.DATABASE_URL_OPS, max: config.DB_POOL_READ_MAX },
+            ...(config.DATABASE_URL_HR ? { hr: { url: config.DATABASE_URL_HR, max: config.DB_POOL_HR_MAX } } : {}),
           },
           redis: { cacheUrl: config.REDIS_CACHE_URL },
           cipher: { keys: new Map([[config.DATA_ENCRYPTION_KEY_VERSION, dataKey]]), currentVersion: config.DATA_ENCRYPTION_KEY_VERSION },
@@ -87,15 +92,19 @@ export class AppModule {
           },
           { controllers: true },
         ),
+        OrganizationModule,
+        AuditModule,
         CatalogModule,
         PricingModule,
         InventoryModule,
+        PurchasingModule,
+        DistributionModule,
+        HrModule,
+        ArtisanModule,
         FinanceModule,
         SalesModule,
         PosModule,
         EcommerceModule.forRoot({ shopCompanyId: config.SHOP_COMPANY_ID ?? null }),
-        ArtisanModule,
-        DistributionModule,
       ],
       controllers: [HealthController, ...(config.NODE_ENV === 'production' ? [] : [OpenApiController])],
       providers: [

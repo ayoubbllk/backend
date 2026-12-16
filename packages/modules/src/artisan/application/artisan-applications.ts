@@ -52,7 +52,7 @@ export class ArtisanApplications implements ArtisanAccounts {
     private readonly roles: RoleGrants,
   ) {}
 
-  specialties(ctx: RequestContext): Promise<Artisan.Specialty[]> {
+  specialties(ctx: RequestContext): Promise<Artisan.ApplicationSpecialty[]> {
     return this.uow.read(ctx, async (db) => {
       const rows = await db
         .selectFrom('artisan.specialties')

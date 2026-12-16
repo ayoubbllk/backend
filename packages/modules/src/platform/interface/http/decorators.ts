@@ -23,8 +23,9 @@ export const Public = () => SetMetadata(PUBLIC_KEY, true);
 /**
  * Permission exigée par la route. Le guard vérifie que l'utilisateur la détient ;
  * le use case vérifie ensuite le périmètre exact du document (agence, magasin).
+ * Une liste signifie « l'une de ces permissions » (ex. lecture RH ou validation des congés).
  */
-export const RequirePermission = (permission: string) => SetMetadata(PERMISSION_KEY, permission);
+export const RequirePermission = (permission: string | readonly string[]) => SetMetadata(PERMISSION_KEY, permission);
 
 /** Priorité de délestage : P0 jamais délesté, P4 en premier. */
 export const RoutePriority = (priority: Priority) => SetMetadata(PRIORITY_KEY, priority);

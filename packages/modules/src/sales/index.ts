@@ -7,6 +7,7 @@ export {
   type LedgerEntry,
   type NewOrder,
   type NewOrderLine,
+  type OnlineOrder,
   type OrderStatus,
   type PaymentStatus,
   type SaleCustomer,

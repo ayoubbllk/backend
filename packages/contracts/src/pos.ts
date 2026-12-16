@@ -122,3 +122,72 @@ export const ApprovePosSessionResponse = z.object({
   transferGroupId: Uuid.nullable(),
 });
 export type ApprovePosSessionResponse = z.infer<typeof ApprovePosSessionResponse>;
+
+/** Postes de caisse accessibles à l'utilisateur (magasins de son périmètre « pos.sell »). */
+export const PosTerminal = z.object({
+  id: Uuid,
+  code: z.string(),
+  storeId: Uuid,
+  storeName: z.string(),
+  branchId: Uuid,
+  openSessionId: Uuid.nullable(),
+  openSessionStatus: z.enum(['OPEN', 'CLOSING']).nullable(),
+});
+export type PosTerminal = z.infer<typeof PosTerminal>;
+
+export const PosProductQuery = z.strictObject({
+  terminalId: Uuid,
+  customerId: Uuid.optional(),
+});
+
+/** Article vendable en caisse : unité de vente, prix serveur pour le magasin, stock indicatif du magasin. */
+export const PosProduct = z.object({
+  variantId: Uuid,
+  productUnitId: Uuid,
+  sku: z.string(),
+  name: z.string(),
+  unitLabel: z.string(),
+  categoryId: Uuid,
+  categoryName: z.string(),
+  unitPrice: MoneyString.nullable(),
+  taxRate: z.string(),
+  available: z.string(),
+  barcodes: z.array(z.string()),
+  /** Promotions automatiques applicables en caisse : la caisse retient la meilleure par ligne, comme le serveur. */
+  promotions: z.array(
+    z.object({
+      code: z.string(),
+      type: z.enum(['PERCENT', 'AMOUNT', 'BUY_X_GET_Y']),
+      percent: z.string().optional(),
+      amountPerUnit: z.string().optional(),
+      minQty: z.string().optional(),
+      buyQty: z.number().int().optional().describe('« X achetés, Y offerts »'),
+      getQty: z.number().int().optional(),
+    }),
+  ),
+});
+export type PosProduct = z.infer<typeof PosProduct>;
+
+export const PosSessionListQuery = z.strictObject({
+  status: z.enum(['OPEN', 'CLOSING', 'CLOSED', 'APPROVED']).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type PosSessionListQuery = z.infer<typeof PosSessionListQuery>;
+
+/** Session vue par un responsable dans l'ERP (l'attendu n'est visible qu'après la clôture). */
+export const PosSessionSummary = z.object({
+  id: Uuid,
+  terminalCode: z.string(),
+  storeName: z.string(),
+  status: z.enum(['OPEN', 'CLOSING', 'CLOSED', 'APPROVED']),
+  openedAt: IsoDateTime,
+  openedByName: z.string(),
+  closedAt: IsoDateTime.nullable(),
+  openingFloat: MoneyString,
+  expectedCash: z.string().nullable(),
+  countedCash: z.string().nullable(),
+  difference: z.string().nullable(),
+  saleCount: z.number().int(),
+  salesTotal: MoneyString,
+});
+export type PosSessionSummary = z.infer<typeof PosSessionSummary>;

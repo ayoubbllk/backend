@@ -99,11 +99,12 @@ export class PermissionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const permission = this.reflector.getAllAndOverride<string | undefined>(PERMISSION_KEY, [context.getHandler(), context.getClass()]);
+    const permission = this.reflector.getAllAndOverride<string | readonly string[] | undefined>(PERMISSION_KEY, [context.getHandler(), context.getClass()]);
     if (!permission) return true;
+    const anyOf = typeof permission === 'string' ? [permission] : permission;
     const request = context.switchToHttp().getRequest<FastifyRequest>();
     if (!request.ctx) throw new AppError('UNAUTHENTICATED');
-    if (!request.ctx.grants.hasAnywhere(permission)) throw new AppError('FORBIDDEN', undefined, { permission });
+    if (!anyOf.some((p) => request.ctx!.grants.hasAnywhere(p))) throw new AppError('FORBIDDEN', undefined, { permission: anyOf.join(' | ') });
     return true;
   }
 }

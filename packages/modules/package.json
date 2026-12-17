@@ -16,7 +16,6 @@
     "./finance": "./dist/finance/index.js",
     "./sales": "./dist/sales/index.js",
     "./pos": "./dist/pos/index.js",
-    "./ecommerce": "./dist/ecommerce/index.js",
     "./reporting": "./dist/reporting/index.js",
     "./audit": "./dist/audit/index.js",
     "./purchasing": "./dist/purchasing/index.js",
@@ -36,9 +35,13 @@
     "ioredis": "5.11.1",
     "jose": "6.3.1",
     "kysely": "0.28.20",
+    "nodemailer": "^10.6.7",
     "pino": "9.14.0",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "zod": "4.1.13"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2"
   }
 }

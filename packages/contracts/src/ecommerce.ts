@@ -82,6 +82,33 @@ export const ShopShippingRate = z.object({
 });
 export type ShopShippingRate = z.infer<typeof ShopShippingRate>;
 
+// ── Compte client : profil ─────────────────────────────────────────────
+
+/** Qui est connecté : l'application choisit l'espace à ouvrir d'après `roles`. */
+export const AccountProfile = z.object({
+  userId: Uuid,
+  displayName: z.string().nullable().describe('Nom de la fiche client ; null pour un compte du personnel sans fiche'),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
+  needsName: z.boolean().describe('Vrai : le prénom et le nom ne sont pas encore saisis, l’application les demande'),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  customerType: z.enum(['INDIVIDUAL', 'BUSINESS', 'ARTISAN']).nullable(),
+  roles: z.array(z.string()).describe('Codes des rôles : CUSTOMER, ARTISAN, DISTRIBUTOR…'),
+});
+export type AccountProfile = z.infer<typeof AccountProfile>;
+
+const PersonName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .regex(/^[\p{L}][\p{L}' -]*$/u, 'Lettres, espaces, apostrophes et tirets seulement');
+
+/** « Comment vous appelez-vous ? » : écran affiché juste après le code. */
+export const UpdateProfileBody = z.strictObject({ firstName: PersonName, lastName: PersonName });
+export type UpdateProfileBody = z.infer<typeof UpdateProfileBody>;
+
 // ── Compte client : commandes ──────────────────────────────────────────
 
 const OrderStatus = z.enum(['DRAFT', 'PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED']);

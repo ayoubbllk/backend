@@ -1,4 +1,4 @@
-import { Auth } from '@erp/contracts';
+import { Auth, Ecommerce } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 import { maskEmail } from './infrastructure/verification-mailer';
 import { minPasswordLength } from './application/password-policy';
@@ -60,6 +60,11 @@ describe('contrat d’inscription', () => {
     expect(Auth.RegisterBody.safeParse({ ...valid, email: 'a@b.dz', phone: '0550123456' }).success).toBe(false);
     expect(Auth.RegisterBody.safeParse({ ...valid, email: 'a@b.dz', password: 'court' }).success).toBe(false);
     expect(Auth.RegisterBody.safeParse({ ...valid, email: 'a@b.dz', role: 'SUPER_ADMIN' }).success).toBe(false);
+  });
+
+  it('le téléphone est facultatif', () => {
+    const { phone: _phone, ...withoutPhone } = valid;
+    expect(Auth.RegisterBody.safeParse(withoutPhone).success).toBe(true);
   });
 
   it('le code saisi fait exactement 6 chiffres', () => {
@@ -149,5 +154,18 @@ describe('logs', () => {
   it("l'adresse est masquée", () => {
     expect(maskEmail('client@gmail.com')).toBe('cl***@gmail.com');
     expect(maskEmail('a@b.dz')).toBe('a***@b.dz');
+  });
+});
+
+describe('prénom et nom après le code', () => {
+  it('le nom est facultatif à l’inscription', () => {
+    expect(Auth.RegisterBody.safeParse({ email: 'a@b.dz', password: 'motdepasse' }).success).toBe(true);
+  });
+
+  it('prénom et nom : lettres (arabe compris), espaces, apostrophes, tirets', () => {
+    expect(Ecommerce.UpdateProfileBody.safeParse({ firstName: 'Karim', lastName: 'Ben Ali' }).success).toBe(true);
+    expect(Ecommerce.UpdateProfileBody.safeParse({ firstName: 'كريم', lastName: "O'Neil-Haddad" }).success).toBe(true);
+    expect(Ecommerce.UpdateProfileBody.safeParse({ firstName: '', lastName: 'Ali' }).success).toBe(false);
+    expect(Ecommerce.UpdateProfileBody.safeParse({ firstName: 'K4rim', lastName: 'Ali' }).success).toBe(false);
   });
 });

@@ -1,9 +1,10 @@
-import { Controller, HttpCode, Post, type Type } from '@nestjs/common';
+import { Controller, Get, HttpCode, Post, type Type } from '@nestjs/common';
 import { Auth } from '@erp/contracts';
 import type { Audience, RequestContext } from '@erp/kernel';
 import { ApiSurface, Ctx, Doc, RequirePermission, RoutePriority, ZBody } from '../../platform';
 import { AccountDeletion } from '../application/account-deletion';
 import { PasswordChange } from '../application/password-change';
+import { StaffProfiles } from '../application/staff-profile';
 
 /** Changer son mot de passe une fois connecté : une instance par surface (ERP, mobile, boutique). */
 export function createPasswordChangeController(audience: Audience, prefix: string): Type<unknown> {
@@ -23,6 +24,20 @@ export function createPasswordChangeController(audience: Audience, prefix: strin
   }
   Object.defineProperty(PasswordChangeController, 'name', { value: `${audience}PasswordChangeController` });
   return PasswordChangeController;
+}
+
+/** Compte du personnel connecté à l'application mobile (distributeur, admin entreprise). */
+@ApiSurface('MOBILE')
+@Controller('mobile/v1/account')
+export class MobileAccountController {
+  constructor(private readonly profiles: StaffProfiles) {}
+
+  @Get('profile')
+  @RoutePriority('P1')
+  @Doc({ summary: 'Mon profil : nom, contact, rôles (ouvre le bon espace dans l’application)', response: Auth.StaffProfile })
+  profile(@Ctx() ctx: RequestContext): Promise<Auth.StaffProfile> {
+    return this.profiles.profile(ctx);
+  }
 }
 
 /** Compte du client connecté (site et application boutique). */

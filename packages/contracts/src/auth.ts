@@ -48,8 +48,14 @@ const PhoneE164 = z.string().regex(/^\+[1-9]\d{7,14}$/, 'Téléphone au format i
 export const RegisterBody = z.strictObject({
   email: Email,
   password: z.string().min(8).max(256),
-  displayName: z.string().trim().min(2).max(120),
-  phone: PhoneE164.describe('Sert à retrouver la fiche d’une commande passée sans compte'),
+  displayName: z
+    .string()
+    .trim()
+    .min(2)
+    .max(120)
+    .optional()
+    .describe('Facultatif : l’application demande le prénom et le nom après le code (PATCH shop/v1/account/profile)'),
+  phone: PhoneE164.optional().describe('Facultatif. S’il est donné, rattache au compte les commandes passées sans compte avec ce numéro'),
   locale: Locale.default('fr'),
 });
 export type RegisterBody = z.infer<typeof RegisterBody>;
@@ -136,6 +142,16 @@ export const CodeSentResponse = z.object({
   expiresIn: z.number().int().describe('Validité du code, en secondes'),
 });
 export type CodeSentResponse = z.infer<typeof CodeSentResponse>;
+
+/** Compte du personnel connecté à l'application (distributeur, admin entreprise…). */
+export const StaffProfile = z.object({
+  userId: Uuid,
+  displayName: z.string().describe('Nom donné à l’invitation ; à défaut, le début de l’e-mail'),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  roles: z.array(z.string()).describe('Rôles de l’application mobile dans la société, ex. DISTRIBUTOR, COMPANY_ADMIN'),
+});
+export type StaffProfile = z.infer<typeof StaffProfile>;
 
 export const MeResponse = z.object({
   userId: Uuid,

@@ -1788,7 +1788,15 @@ export interface SalesCustomers {
   default_price_list_id: string | null;
   display_name: string;
   email: string | null;
+  /**
+   * Prénom (particulier). NULL sur un compte de la boutique : nom pas encore saisi.
+   */
+  first_name: string | null;
   id: Generated<string>;
+  /**
+   * Nom de famille (particulier).
+   */
+  last_name: string | null;
   nif: string | null;
   nis: string | null;
   payment_terms_days: Generated<number>;

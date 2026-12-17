@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, Post, Put, Req, Res } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Patch, Post, Put, Req, Res } from '@nestjs/common';
 import { Catalog, Ecommerce, IdParam, type Page, pageOf } from '@erp/contracts';
 import type { RequestContext } from '@erp/kernel';
 import { CatalogQueries } from '../../catalog';
@@ -119,6 +119,24 @@ export class ShopController {
     await this.account.assertOwnOrder(ctx, params.id);
     void reply.header('cache-control', 'no-store');
     return this.queries.tracking(ctx, params.id);
+  }
+
+  @Get('account/profile')
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Mon profil (nom, e-mail, téléphone, rôles)', response: Ecommerce.AccountProfile })
+  profile(@Ctx() ctx: RequestContext, @Res({ passthrough: true }) reply: FastifyReply): Promise<Ecommerce.AccountProfile> {
+    void reply.header('cache-control', 'no-store');
+    return this.account.profile(ctx);
+  }
+
+  @Patch('account/profile')
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @RateLimit({ points: 20, windowSeconds: 3600, by: 'user' })
+  @Doc({ summary: 'Mon prénom et mon nom (écran « Comment vous appelez-vous ? »)', response: Ecommerce.AccountProfile })
+  updateProfile(@Ctx() ctx: RequestContext, @ZBody(Ecommerce.UpdateProfileBody) body: Ecommerce.UpdateProfileBody): Promise<Ecommerce.AccountProfile> {
+    return this.account.updateName(ctx, body);
   }
 
   @Get('account/addresses')

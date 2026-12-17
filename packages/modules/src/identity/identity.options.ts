@@ -15,6 +15,8 @@ export interface IdentityOptions {
   readonly minMobileAppVersion: string;
   /** Écrit les codes de vérification dans les logs (développement seulement, tant qu'aucun e-mail n'est branché). */
   readonly logVerificationCodes?: boolean;
+  /** Serveur d'envoi des e-mails ; absent = codes écrits dans les logs seulement. */
+  readonly smtp?: { readonly host: string; readonly port: number; readonly user: string; readonly password: string; readonly from: string };
 }
 
 export const IDENTITY_OPTIONS = Symbol('IDENTITY_OPTIONS');

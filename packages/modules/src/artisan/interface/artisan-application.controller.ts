@@ -2,7 +2,7 @@ import { Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { Artisan } from '@erp/contracts';
 import type { RequestContext } from '@erp/kernel';
 import { z } from 'zod';
-import { ApiSurface, Ctx, Doc, Public, RequirePermission, RoutePriority, ZBody } from '../../platform';
+import { ApiSurface, Ctx, Doc, RequirePermission, RoutePriority, ZBody } from '../../platform';
 import { ArtisanApplications } from '../application/artisan-applications';
 
 /**
@@ -14,8 +14,9 @@ import { ArtisanApplications } from '../application/artisan-applications';
 export class ShopArtisanController {
   constructor(private readonly applications: ArtisanApplications) {}
 
-  @Public()
+  // Lue par le formulaire, rempli par un client connecté (pas de contexte visiteur ici).
   @Get('specialties')
+  @RequirePermission('shop.account')
   @RoutePriority('P3')
   @Doc({ summary: 'Métiers proposés dans le formulaire artisan', response: z.array(Artisan.ApplicationSpecialty) })
   specialties(@Ctx() ctx: RequestContext): Promise<Artisan.ApplicationSpecialty[]> {

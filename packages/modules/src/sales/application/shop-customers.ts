@@ -35,7 +35,7 @@ export class ShopCustomers {
       .executeTakeFirst();
     if (linked) return { customerId: linked.customer_id };
 
-    const owner = await this.phoneOwner(tx, profile.phone);
+    const owner = profile.phone ? await this.phoneOwner(tx, profile.phone) : null;
     if (owner?.userId) throw new AppError('PHONE_ALREADY_USED');
 
     let customerId: string;
@@ -43,7 +43,8 @@ export class ShopCustomers {
       customerId = owner.customerId;
       await tx.db
         .updateTable('sales.customers')
-        .set((eb) => ({ email: eb.fn.coalesce('email', eb.val(profile.email)) }))
+        // Fiche d'une commande sans compte : son nom est déjà connu.
+        .set((eb) => ({ email: eb.fn.coalesce('email', eb.val(profile.email)), first_name: eb.fn.coalesce('first_name', 'display_name') }))
         .where('id', '=', customerId)
         .execute();
     } else {
@@ -56,7 +57,9 @@ export class ShopCustomers {
           company_id: tx.ctx.companyId!,
           code,
           type: 'INDIVIDUAL',
-          display_name: profile.displayName,
+          // Sans nom : début de l'adresse e-mail en attendant « Comment vous appelez-vous ? » (first_name NULL).
+          display_name: profile.displayName ?? profile.email.slice(0, profile.email.indexOf('@')),
+          first_name: profile.displayName,
           phone: profile.phone,
           email: profile.email,
         })

@@ -11,8 +11,10 @@ export const ACCOUNT_PROVISIONER = Symbol('ACCOUNT_PROVISIONER');
 export interface ShopAccountProfile {
   readonly userId: string;
   readonly email: string;
-  readonly displayName: string;
-  readonly phone: string;
+  /** Absent : prénom et nom demandés par l’application après le code. */
+  readonly displayName: string | null;
+  /** Absent : pas de rattachement aux commandes passées sans compte. */
+  readonly phone: string | null;
 }
 
 export interface AccountProvisioner {

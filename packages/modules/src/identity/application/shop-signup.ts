@@ -27,8 +27,8 @@ export interface VerifyCommand extends Auth.VerifyEmailBody {
 }
 
 interface SignupPayload {
-  readonly displayName: string;
-  readonly phone: string;
+  readonly displayName: string | null;
+  readonly phone: string | null;
 }
 
 type Delivery =
@@ -77,7 +77,7 @@ export class ShopSignup {
         return existing.status === 'ACTIVE' ? { kind: 'ACCOUNT_EXISTS', locale: existing.locale as Locale } : { kind: 'NONE' };
       }
 
-      await provisioner.assertPhoneAvailable(tx, cmd.phone, existing?.id ?? null);
+      if (cmd.phone) await provisioner.assertPhoneAvailable(tx, cmd.phone, existing?.id ?? null);
 
       // Compte en attente : une nouvelle inscription remplace le mot de passe (seul le
       // détenteur de l'adresse pourra l'activer avec le code).
@@ -93,7 +93,7 @@ export class ShopSignup {
           .execute();
       }
 
-      const payload: SignupPayload = { displayName: cmd.displayName, phone: cmd.phone };
+      const payload: SignupPayload = { displayName: cmd.displayName ?? null, phone: cmd.phone ?? null };
       const code = await issueCode(tx, userId, PURPOSE, payload, cmd.ip);
       return { kind: 'CODE', code, locale: cmd.locale };
     });
@@ -153,7 +153,7 @@ export class ShopSignup {
 
       const payload = result.payload as SignupPayload;
       await tx.db.updateTable('core.users').set({ status: 'ACTIVE' }).where('id', '=', user.id).execute();
-      await provisioner.provision(tx, { userId: user.id, email: cmd.email, displayName: payload.displayName, phone: payload.phone });
+      await provisioner.provision(tx, { userId: user.id, email: cmd.email, displayName: payload.displayName ?? null, phone: payload.phone ?? null });
       await this.grantCustomerRole(tx, user.id);
       return 'OK';
     });

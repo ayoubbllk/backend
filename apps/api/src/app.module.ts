@@ -89,6 +89,16 @@ export class AppModule {
             cookieSecure: config.COOKIE_SECURE,
             minMobileAppVersion: config.MIN_MOBILE_APP_VERSION,
             logVerificationCodes: config.NODE_ENV !== 'production',
+            smtp:
+              config.SMTP_HOST && config.SMTP_USER && config.SMTP_PASSWORD
+                ? {
+                    host: config.SMTP_HOST,
+                    port: config.SMTP_PORT,
+                    user: config.SMTP_USER,
+                    password: config.SMTP_PASSWORD,
+                    from: config.MAIL_FROM ?? `BigPad <${config.SMTP_USER}>`,
+                  }
+                : undefined,
           },
           { controllers: true },
         ),

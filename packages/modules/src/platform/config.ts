@@ -54,6 +54,17 @@ export const ApiConfigSchema = BaseConfigSchema.extend({
   CORS_ORIGINS_ERP: csv,
   CORS_ORIGINS_SHOP: csv,
   MIN_MOBILE_APP_VERSION: z.string().regex(/^\d+\.\d+\.\d+$/).default('1.0.0'),
+  /**
+   * Envoi des e-mails (codes d'inscription, mot de passe oublié, invitations).
+   * Absent : les codes sont seulement écrits dans les logs (développement).
+   * Gmail : smtp.gmail.com, port 465, mot de passe d'application Google.
+   */
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASSWORD: z.string().min(1).optional(),
+  /** Expéditeur affiché, ex. « BigPad <noreply@bigpad.dz> » ; par défaut SMTP_USER. */
+  MAIL_FROM: z.string().min(3).optional(),
   /** Société exposée par la boutique publique (catalogue des visiteurs). */
   SHOP_COMPANY_ID: z.uuid().optional(),
   /** Délestage : latence de boucle d'événements (p99, ms) au-delà de laquelle P2+ est refusé. */

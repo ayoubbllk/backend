@@ -11,8 +11,10 @@ import { Fleet } from './application/fleet';
 import { RouteClosing } from './application/route-closing';
 import { RouteReturns } from './application/route-returns';
 import { Routes } from './application/routes';
+import { Supervision } from './application/supervision';
 import { DistributionController } from './interface/distribution.controller';
 import { MobileDistributionController } from './interface/distributor.controller';
+import { MobileSupervisionController } from './interface/supervision.controller';
 
 /**
  * Distribution. ERP : véhicules, distributeurs, zones, tournées, chargements,
@@ -21,8 +23,8 @@ import { MobileDistributionController } from './interface/distributor.controller
  */
 @Module({
   imports: [PricingModule, InventoryModule, FinanceModule, SalesModule],
-  controllers: [DistributionController, MobileDistributionController],
-  providers: [Fleet, Routes, DistributionApi, DistributorDay, Deliveries, FieldSales, RouteReturns, RouteClosing],
+  controllers: [DistributionController, MobileDistributionController, MobileSupervisionController],
+  providers: [Fleet, Routes, DistributionApi, DistributorDay, Deliveries, FieldSales, RouteReturns, RouteClosing, Supervision],
   exports: [DistributionApi],
 })
 export class DistributionModule {}

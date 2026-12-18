@@ -1,0 +1,313 @@
+import { Injectable } from '@nestjs/common';
+import type { Supervision as S } from '@erp/contracts';
+import { AppError, type RequestContext, requireUserId, type ScopeTarget } from '@erp/kernel';
+import { sql } from 'kysely';
+import { notFound, UnitOfWork } from '../../platform';
+import type { Db } from './route-access';
+import { Routes } from './routes';
+
+/** Rôle mobile du chef de magasin (migration V037). */
+export const SITE_SUPERVISOR = 'SITE_SUPERVISOR';
+
+/** Périmètre de suivi lu dans les droits `distribution.read` de la session. */
+interface FollowScope {
+  readonly companyWide: boolean;
+  readonly branches: readonly string[];
+  readonly stores: readonly string[];
+  readonly warehouses: readonly string[];
+}
+
+interface SiteRow {
+  id: string;
+  kind: S.SiteKind;
+  code: string;
+  name: string;
+  branch_id: string;
+  branch_name: string;
+}
+
+const site = (r: SiteRow): S.FollowedSite => ({
+  id: r.id,
+  kind: r.kind,
+  code: r.code,
+  name: r.name,
+  branchId: r.branch_id,
+  branchName: r.branch_name,
+});
+
+/**
+ * Suivi de la distribution depuis le mobile. L'admin entreprise (droit société)
+ * voit toutes les tournées ; le chef de magasin voit celles qui ont chargé dans
+ * ses sites. L'admin donne, change ou retire les sites des chefs.
+ */
+@Injectable()
+export class Supervision {
+  constructor(
+    private readonly uow: UnitOfWork,
+    private readonly routes: Routes,
+  ) {}
+
+  // ------------------------------------------------------------------ suivi
+
+  mySites(ctx: RequestContext): Promise<S.MySites> {
+    const scope = followScope(ctx);
+    return this.uow.read(ctx, async (db) => ({ companyWide: scope.companyWide, sites: (await this.sitesIn(db, scope)).map(site) }));
+  }
+
+  followedRoutes(ctx: RequestContext, query: S.RoutesQuery): Promise<S.FollowedRoutes> {
+    const scope = followScope(ctx);
+    return this.uow.read(ctx, async (db) => {
+      const date = query.date ?? (await sql<{ d: string }>`SELECT (now() AT TIME ZONE 'Africa/Algiers')::date::text AS d`.execute(db)).rows[0]!.d;
+      const sites = await this.sitesIn(db, scope);
+      const chosen = query.siteId ? sites.filter((s) => s.id === query.siteId) : sites;
+      if (query.siteId && !chosen.length) throw notFound('site');
+      const stores = chosen.filter((s) => s.kind === 'STORE').map((s) => s.id);
+      const warehouses = chosen.filter((s) => s.kind === 'WAREHOUSE').map((s) => s.id);
+      // Sans filtre de site, l'admin voit aussi les tournées pas encore chargées.
+      const wholeCompany = scope.companyWide && !query.siteId;
+      const wholeBranches = query.siteId ? [] : scope.branches;
+      const rows = await sql<{ id: string }>`
+        SELECT r.id FROM distribution.routes r
+        WHERE r.planned_date = ${date}::date
+          AND (${wholeCompany}
+               OR r.branch_id = ANY(${wholeBranches}::uuid[])
+               OR EXISTS (SELECT 1 FROM distribution.loads l
+                          JOIN inventory.stock_transfers t ON t.id = l.transfer_id
+                          JOIN inventory.stock_locations sl ON sl.id = t.from_location_id
+                          WHERE l.route_id = r.id AND l.type = 'LOAD' AND l.status <> 'CANCELLED'
+                            AND (sl.store_id = ANY(${stores}::uuid[]) OR sl.warehouse_id = ANY(${warehouses}::uuid[]))))
+        ORDER BY r.number`.execute(db);
+      const ids = rows.rows.map((r) => r.id);
+      if (!ids.length) return { date, items: [] };
+      const loaded = await this.loadedFrom(db, ids);
+      const details = await Promise.all(ids.map((id) => this.routes.detail({ db }, id)));
+      const items = details.map((d) => ({ ...pickSummary(d), loadedFrom: loaded.get(d.id) ?? [] }));
+      return { date, items };
+    });
+  }
+
+  followedRoute(ctx: RequestContext, id: string): Promise<S.FollowedRouteDetail> {
+    const scope = followScope(ctx);
+    return this.uow.read(ctx, async (db) => {
+      const detail = await this.routes.detail({ db }, id);
+      if (scope.companyWide || scope.branches.includes(detail.branchId)) return detail;
+      const sites = await this.sitesIn(db, scope);
+      const loaded = (await this.loadedFrom(db, [id])).get(id) ?? [];
+      if (!loaded.some((l) => sites.some((s) => s.id === l.siteId))) throw notFound('route');
+      return detail;
+    });
+  }
+
+  // ------------------------------------------------------------------ chefs de magasin
+
+  supervisors(ctx: RequestContext): Promise<S.SupervisorList> {
+    requireManage(ctx);
+    return this.uow.read(ctx, async (db) => {
+      const rows = await sql<{
+        user_id: string; email: string | null; phone: string | null; status: string;
+        assignment_id: string | null; active: boolean; branch_id: string | null; store_id: string | null; warehouse_id: string | null;
+      }>`
+        SELECT u.id AS user_id, u.email, u.phone, u.status, a.id AS assignment_id,
+               (a.valid_until IS NULL OR a.valid_until > now()) AS active, a.branch_id, a.store_id, a.warehouse_id
+        FROM core.user_role_assignments a
+        JOIN core.roles r ON r.id = a.role_id AND r.code = ${SITE_SUPERVISOR}
+        JOIN core.users u ON u.id = a.user_id
+        WHERE a.company_id = ${companyOf(ctx)}::uuid
+        ORDER BY u.email, a.created_at`.execute(db);
+      const siteRows = await this.allSites(db);
+      const users = new Map<string, S.Supervisor>();
+      for (const r of rows.rows) {
+        const s = siteRows.find((x) => x.id === (r.store_id ?? r.warehouse_id));
+        if (s && !canManage(ctx, s)) continue;
+        const user = users.get(r.user_id) ?? { userId: r.user_id, email: r.email, phone: r.phone, status: r.status, sites: [] };
+        users.set(r.user_id, user);
+        if (r.active && s && r.assignment_id) user.sites.push({ ...site(s), assignmentId: r.assignment_id });
+      }
+      return { items: [...users.values()] };
+    });
+  }
+
+  addSite(ctx: RequestContext, userId: string, body: S.AddSupervisorSiteBody): Promise<S.Supervisor> {
+    requireManage(ctx);
+    const actorId = requireUserId(ctx);
+    if (userId === actorId) throw new AppError('SEGREGATION_OF_DUTIES', 'Vous ne pouvez pas modifier vos propres accès');
+    return this.uow.run(ctx, { reason: 'Site attribué à un chef de magasin' }, async (tx) => {
+      const role = await this.supervisorRole(tx.db, userId, ctx);
+      const s = (await this.allSites(tx.db)).find((x) => x.id === body.siteId);
+      if (!s) throw new AppError('INVALID_REFERENCE', 'Magasin ou dépôt inconnu', { field: 'siteId' });
+      if (!canManage(ctx, s)) throw notFound('site');
+      const scope = { branch_id: s.branch_id, store_id: s.kind === 'STORE' ? s.id : null, warehouse_id: s.kind === 'WAREHOUSE' ? s.id : null };
+      const already = await tx.db
+        .selectFrom('core.user_role_assignments')
+        .select('id')
+        .where('user_id', '=', userId)
+        .where('role_id', '=', role)
+        .where((eb) => (s.kind === 'STORE' ? eb('store_id', '=', s.id) : eb('warehouse_id', '=', s.id)))
+        .where((eb) => eb.or([eb('valid_until', 'is', null), eb('valid_until', '>', sql<Date>`now()`)]))
+        .executeTakeFirst();
+      if (already) throw new AppError('CONFLICT', 'Ce chef suit déjà ce site');
+      await tx.db
+        .insertInto('core.user_role_assignments')
+        .values({ user_id: userId, role_id: role, company_id: companyOf(ctx), assigned_by: actorId, ...scope })
+        .execute();
+      await this.audit(tx.db, userId, 'ROLE_GRANTED', { site: s.code, by: actorId, requestId: ctx.requestId });
+      return this.supervisorOf(tx.db, ctx, userId);
+    });
+  }
+
+  /** Retrait : l'affectation est close (valid_until = maintenant), jamais supprimée. */
+  removeSite(ctx: RequestContext, userId: string, assignmentId: string): Promise<S.Supervisor> {
+    requireManage(ctx);
+    const actorId = requireUserId(ctx);
+    if (userId === actorId) throw new AppError('SEGREGATION_OF_DUTIES', 'Vous ne pouvez pas modifier vos propres accès');
+    return this.uow.run(ctx, { reason: 'Site retiré à un chef de magasin' }, async (tx) => {
+      const role = await this.supervisorRole(tx.db, userId, ctx);
+      const a = await tx.db
+        .selectFrom('core.user_role_assignments')
+        .select(['id', 'branch_id', 'store_id', 'warehouse_id'])
+        .where('id', '=', assignmentId)
+        .where('user_id', '=', userId)
+        .where('role_id', '=', role)
+        .where((eb) => eb.or([eb('valid_until', 'is', null), eb('valid_until', '>', sql<Date>`now()`)]))
+        .executeTakeFirst();
+      if (!a) throw notFound('assignment');
+      const target: ScopeTarget = { branchId: a.branch_id, storeId: a.store_id, warehouseId: a.warehouse_id };
+      if (!ctx.grants.allows('supervisors.manage', target)) throw notFound('assignment');
+      await tx.db.updateTable('core.user_role_assignments').set({ valid_until: sql<Date>`now()` }).where('id', '=', a.id).execute();
+      await this.audit(tx.db, userId, 'ROLE_REVOKED', { assignmentId: a.id, by: actorId, requestId: ctx.requestId });
+      return this.supervisorOf(tx.db, ctx, userId);
+    });
+  }
+
+  // ------------------------------------------------------------------ lectures internes
+
+  private async supervisorOf(db: Db, ctx: RequestContext, userId: string): Promise<S.Supervisor> {
+    const u = await db.selectFrom('core.users').select(['id', 'email', 'phone', 'status']).where('id', '=', userId).executeTakeFirstOrThrow();
+    const rows = await db
+      .selectFrom('core.user_role_assignments as a')
+      .innerJoin('core.roles as r', 'r.id', 'a.role_id')
+      .select(['a.id', 'a.store_id', 'a.warehouse_id'])
+      .where('a.user_id', '=', userId)
+      .where('r.code', '=', SITE_SUPERVISOR)
+      .where((eb) => eb.or([eb('a.valid_until', 'is', null), eb('a.valid_until', '>', sql<Date>`now()`)]))
+      .orderBy('a.created_at')
+      .execute();
+    const all = await this.allSites(db);
+    const sites = rows.flatMap((r) => {
+      const s = all.find((x) => x.id === (r.store_id ?? r.warehouse_id));
+      return s && canManage(ctx, s) ? [{ ...site(s), assignmentId: r.id }] : [];
+    });
+    return { userId: u.id, email: u.email, phone: u.phone, status: u.status, sites };
+  }
+
+  /** Le compte doit déjà être chef de magasin (créé par l'invitation ERP) ; renvoie l'id du rôle. */
+  private async supervisorRole(db: Db, userId: string, ctx: RequestContext): Promise<string> {
+    const row = await db
+      .selectFrom('core.user_role_assignments as a')
+      .innerJoin('core.roles as r', 'r.id', 'a.role_id')
+      .select('r.id')
+      .where('a.user_id', '=', userId)
+      .where('a.company_id', '=', companyOf(ctx))
+      .where('r.code', '=', SITE_SUPERVISOR)
+      .executeTakeFirst();
+    if (!row) throw notFound('supervisor');
+    return row.id;
+  }
+
+  private async loadedFrom(db: Db, routeIds: string[]): Promise<Map<string, { siteId: string; code: string; name: string }[]>> {
+    const rows = await sql<{ route_id: string; site_id: string; code: string; name: string }>`
+      SELECT DISTINCT l.route_id, coalesce(st.id, w.id) AS site_id, coalesce(st.code, w.code) AS code, coalesce(st.name, w.name) AS name
+      FROM distribution.loads l
+      JOIN inventory.stock_transfers t ON t.id = l.transfer_id
+      JOIN inventory.stock_locations sl ON sl.id = t.from_location_id
+      LEFT JOIN core.stores st ON st.id = sl.store_id
+      LEFT JOIN core.warehouses w ON w.id = sl.warehouse_id
+      WHERE l.route_id = ANY(${routeIds}::uuid[]) AND l.type = 'LOAD' AND l.status <> 'CANCELLED'
+        AND coalesce(st.id, w.id) IS NOT NULL`.execute(db);
+    const map = new Map<string, { siteId: string; code: string; name: string }[]>();
+    for (const r of rows.rows) {
+      const list = map.get(r.route_id) ?? [];
+      list.push({ siteId: r.site_id, code: r.code, name: r.name });
+      map.set(r.route_id, list);
+    }
+    return map;
+  }
+
+  private async allSites(db: Db): Promise<SiteRow[]> {
+    const rows = await sql<SiteRow>`
+      SELECT s.id, 'STORE' AS kind, s.code, s.name, s.branch_id, b.name AS branch_name
+      FROM core.stores s JOIN core.branches b ON b.id = s.branch_id WHERE s.status = 'ACTIVE'
+      UNION ALL
+      SELECT w.id, 'WAREHOUSE', w.code, w.name, w.branch_id, b.name
+      FROM core.warehouses w JOIN core.branches b ON b.id = w.branch_id WHERE w.status = 'ACTIVE'
+      ORDER BY 6, 3`.execute(db);
+    return rows.rows;
+  }
+
+  private async sitesIn(db: Db, scope: FollowScope): Promise<SiteRow[]> {
+    const all = await this.allSites(db);
+    if (scope.companyWide) return all;
+    return all.filter(
+      (s) => scope.branches.includes(s.branch_id) || (s.kind === 'STORE' ? scope.stores.includes(s.id) : scope.warehouses.includes(s.id)),
+    );
+  }
+
+  private async audit(db: Db, userId: string, type: 'ROLE_GRANTED' | 'ROLE_REVOKED', details: Record<string, unknown>): Promise<void> {
+    await db
+      .insertInto('audit.security_events')
+      .values({ user_id: userId, type, severity: 'MEDIUM', details: JSON.stringify({ role: SITE_SUPERVISOR, via: 'mobile-supervision', ...details }) })
+      .execute();
+  }
+}
+
+function followScope(ctx: RequestContext): FollowScope {
+  const grants = ctx.grants.list.filter((g) => g.permission === 'distribution.read');
+  const companyWide = grants.some((g) => !g.branchId && !g.storeId && !g.warehouseId);
+  return {
+    companyWide,
+    branches: grants.filter((g) => g.branchId && !g.storeId && !g.warehouseId).map((g) => g.branchId!),
+    stores: grants.flatMap((g) => (g.storeId ? [g.storeId] : [])),
+    warehouses: grants.flatMap((g) => (g.warehouseId ? [g.warehouseId] : [])),
+  };
+}
+
+function canManage(ctx: RequestContext, s: SiteRow): boolean {
+  return ctx.grants.allows('supervisors.manage', {
+    branchId: s.branch_id,
+    storeId: s.kind === 'STORE' ? s.id : null,
+    warehouseId: s.kind === 'WAREHOUSE' ? s.id : null,
+  });
+}
+
+function requireManage(ctx: RequestContext): void {
+  if (!ctx.grants.hasAnywhere('supervisors.manage')) throw new AppError('FORBIDDEN');
+}
+
+function companyOf(ctx: RequestContext): string {
+  if (!ctx.companyId) throw new AppError('UNAUTHENTICATED');
+  return ctx.companyId;
+}
+
+/** Garde les seuls champs du résumé de tournée (le détail en a plus). */
+function pickSummary(d: S.FollowedRouteDetail): Omit<S.FollowedRoute, 'loadedFrom'> {
+  return {
+    id: d.id,
+    number: d.number,
+    status: d.status,
+    plannedDate: d.plannedDate,
+    branchId: d.branchId,
+    branchName: d.branchName,
+    distributorId: d.distributorId,
+    distributorName: d.distributorName,
+    vehicleId: d.vehicleId,
+    vehiclePlate: d.vehiclePlate,
+    zoneName: d.zoneName,
+    stopCount: d.stopCount,
+    doneStops: d.doneStops,
+    deliveryCount: d.deliveryCount,
+    deliveredCount: d.deliveredCount,
+    startedAt: d.startedAt,
+    endedAt: d.endedAt,
+    cashDifference: d.cashDifference,
+  };
+}

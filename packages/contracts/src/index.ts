@@ -14,6 +14,7 @@ export * as Audit from './audit';
 export * as Pricing from './pricing';
 export * as Purchasing from './purchasing';
 export * as Distribution from './distribution';
+export * as Supervision from './supervision';
 export * as Hr from './hr';
 export * as Payroll from './payroll';
 export * as Artisan from './artisan';

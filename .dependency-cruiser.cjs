@@ -23,6 +23,8 @@ const FORBIDDEN_CALLS = {
   purchasing: ['identity', 'organization', 'pricing', 'sales', 'pos', 'ecommerce', 'reporting', 'audit', 'distribution'],
   distribution: ['identity', 'organization', 'pricing', 'catalog', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'hr'],
   hr: ['identity', 'organization', 'pricing', 'catalog', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'sales', 'inventory'],
+  notification: ['identity', 'organization', 'pricing', 'catalog', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'distribution', 'hr', 'sales', 'artisan', 'crm'],
+  crm: ['identity', 'organization', 'pricing', 'catalog', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'distribution', 'hr', 'artisan'],
   artisan: ['identity', 'organization', 'pricing', 'catalog', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'distribution', 'hr'],
 };
 

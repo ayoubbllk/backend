@@ -165,11 +165,22 @@ export class Artisans {
       if (action === 'verify' || action === 'reinstate') {
         // Séparation des tâches : l'accès au tarif artisan est accordé par une autre personne que l'inscripteur.
         if (p.created_by === userId || p.user_id === userId) throw new AppError('SEGREGATION_OF_DUTIES');
-        await sql`UPDATE artisan.artisan_profiles SET status = 'VERIFIED', verified_by = ${userId}::uuid, verified_at = now() WHERE id = ${id}::uuid`.execute(tx.db);
+        await sql`UPDATE artisan.artisan_profiles SET status = 'VERIFIED', verified_by = ${userId}::uuid, verified_at = now(), review_note = NULL WHERE id = ${id}::uuid`.execute(tx.db);
+        // Rôle ARTISAN du compte (application) : accordé à la validation (V027), version des droits incrémentée par la base.
+        await sql`
+          INSERT INTO core.user_role_assignments (user_id, role_id, company_id, assigned_by)
+          SELECT ${p.user_id}::uuid, r.id, ${ctx.companyId}::uuid, ${userId}::uuid FROM core.roles r
+          WHERE r.code = 'ARTISAN' AND r.company_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM core.user_role_assignments a WHERE a.user_id = ${p.user_id}::uuid AND a.role_id = r.id AND a.company_id = ${ctx.companyId}::uuid)`.execute(tx.db);
         tx.outbox.publish('artisan.profile.verified', { artisanId: id, customerId: p.customer_id }, { aggregateId: id });
+        tx.outbox.publish('identity.permissions.changed', { userId: p.user_id }, { aggregateId: p.user_id });
         await this.applyTier(tx, ctx, id);
+      } else if (action === 'resubmit') {
+        // Renvoi de la demande : retour en file d'attente, motif du refus effacé (V027).
+        await sql`UPDATE artisan.artisan_profiles SET status = 'PENDING', review_note = NULL, submitted_at = now() WHERE id = ${id}::uuid`.execute(tx.db);
       } else {
-        await sql`UPDATE artisan.artisan_profiles SET status = ${spec.to} WHERE id = ${id}::uuid`.execute(tx.db);
+        // Refus ou suspension : motif affiché à l'artisan dans l'application (V027).
+        await sql`UPDATE artisan.artisan_profiles SET status = ${spec.to}, review_note = ${reason} WHERE id = ${id}::uuid`.execute(tx.db);
       }
       return this.detail(tx.db, ctx, id);
     });
@@ -376,13 +387,13 @@ function firstOfMonthsAgo(n: number): string {
 
 const summaryColumns: RawBuilder<unknown> = sql`
   p.id, p.business_name, p.customer_id, c.code AS customer_code, c.display_name AS customer_name, c.phone, p.status, p.tier,
-  p.rating_avg::text AS rating_avg, p.rating_count, p.created_at, p.verified_at,
+  p.rating_avg::text AS rating_avg, p.rating_count, p.created_at, p.submitted_at, p.verified_at, p.review_note,
   coalesce((SELECT array_agg(s.name_fr ORDER BY s.name_fr) FROM artisan.artisan_specialties x JOIN artisan.specialties s ON s.id = x.specialty_id WHERE x.artisan_id = p.id), '{}') AS specialties,
   coalesce((SELECT array_agg(DISTINCT a.wilaya_code::int) FROM artisan.service_areas a WHERE a.artisan_id = p.id), '{}') AS wilayas`;
 
 interface SummaryRow {
   id: string; business_name: string; customer_id: string; customer_code: string; customer_name: string; phone: string | null; status: Status; tier: Tier;
-  rating_avg: string; rating_count: number; created_at: Date; verified_at: Date | null; specialties: string[]; wilayas: number[];
+  rating_avg: string; rating_count: number; created_at: Date; submitted_at: Date; verified_at: Date | null; review_note: string | null; specialties: string[]; wilayas: number[];
 }
 
 const toSummary = (r: SummaryRow): Artisan.ArtisanSummary => ({
@@ -399,7 +410,9 @@ const toSummary = (r: SummaryRow): Artisan.ArtisanSummary => ({
   specialties: r.specialties,
   wilayas: r.wilayas.map(Number),
   createdAt: new Date(r.created_at).toISOString(),
+  submittedAt: new Date(r.submitted_at).toISOString(),
   verifiedAt: r.verified_at ? new Date(r.verified_at).toISOString() : null,
+  reviewNote: r.review_note,
 });
 
 const ruleColumns = sql`

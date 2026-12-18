@@ -37,7 +37,9 @@ export const ArtisanSummary = z.object({
   specialties: z.array(z.string()),
   wilayas: z.array(z.number().int()),
   createdAt: IsoDateTime,
+  submittedAt: IsoDateTime.describe('Envoi ou nouvel envoi de la demande (ordre de la file de validation)'),
   verifiedAt: IsoDateTime.nullable(),
+  reviewNote: z.string().nullable().describe('Motif du refus ou de la suspension, affiché à l’artisan'),
 });
 export type ArtisanSummary = z.infer<typeof ArtisanSummary>;
 

@@ -38,6 +38,8 @@ export interface EventCatalog {
   'catalog.product.updated': { productId: string };
   'artisan.profile.verified': { artisanId: string; customerId: string };
   'artisan.tier.changed': { artisanId: string; customerId: string; tier: 'STANDARD' | 'PREMIUM' };
+  'ecommerce.order.confirmed': { orderId: string; customerId: string; number: string };
+  'ecommerce.shipment.shipped': { orderId: string; customerId: string; number: string; carrier: string | null; trackingNumber: string | null };
 }
 
 export type EventType = keyof EventCatalog;
@@ -66,6 +68,8 @@ export const EVENT_VERSIONS: { readonly [K in EventType]: number } = {
   'catalog.product.updated': 1,
   'artisan.profile.verified': 1,
   'artisan.tier.changed': 1,
+  'ecommerce.order.confirmed': 1,
+  'ecommerce.shipment.shipped': 1,
 };
 
 /** Agrégat porteur de chaque événement (colonne core.outbox_events.aggregate_type). */
@@ -92,4 +96,6 @@ export const EVENT_AGGREGATES: { readonly [K in EventType]: string } = {
   'catalog.product.updated': 'product',
   'artisan.profile.verified': 'artisan',
   'artisan.tier.changed': 'artisan',
+  'ecommerce.order.confirmed': 'order',
+  'ecommerce.shipment.shipped': 'shipment',
 };

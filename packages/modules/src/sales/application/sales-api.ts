@@ -167,6 +167,31 @@ export class SalesApi {
     }
   }
 
+  /**
+   * Fiche client d'un prospect converti : un particulier déjà connu par son téléphone est
+   * repris (V022 : téléphone unique par société) ; sinon une fiche est créée, numérotée.
+   */
+  async findOrCreateCustomer(tx: TxContext, params: { type: 'INDIVIDUAL' | 'BUSINESS'; displayName: string; phone: string | null }): Promise<{ id: string; created: boolean }> {
+    if (params.phone) {
+      const existing = await tx.db
+        .selectFrom('sales.customers')
+        .select('id')
+        .where('phone', '=', params.phone)
+        .where('type', '=', params.type)
+        .where('status', '<>', 'ARCHIVED')
+        .executeTakeFirst();
+      if (existing) return { id: existing.id, created: false };
+    }
+    const id = newId();
+    const code = await this.numbering.next(tx, 'CUSTOMER', 'A');
+    await tx.db
+      .insertInto('sales.customers')
+      .values({ id, company_id: tx.ctx.companyId!, code, type: params.type, display_name: params.displayName, phone: params.phone })
+      .execute();
+    tx.outbox.publish('sales.customer.updated', { customerId: id }, { aggregateId: id });
+    return { id, created: true };
+  }
+
   /** Fiche artisan : le client devient de type ARTISAN, son compte de connexion en est propriétaire. */
   async linkArtisanCustomer(tx: TxContext, customerId: string, userId: string): Promise<void> {
     const c = await this.customerForSale(tx, customerId);

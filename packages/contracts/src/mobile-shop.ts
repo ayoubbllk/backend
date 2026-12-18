@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { QuantityString, Uuid } from './common';
-import { ShippingMethod } from './ecommerce';
+import { IsoDateTime, QuantityString, Uuid } from './common';
+import { CheckoutResult, ShippingMethod } from './ecommerce';
 
 /**
  * Commande depuis l'application mobile (canal MOBILE). Le panier est tenu par
@@ -64,3 +64,11 @@ export const GuestCheckoutBody = GuestQuoteBody.extend({
   paymentMethod: z.enum(['COD']),
 });
 export type GuestCheckoutBody = z.infer<typeof GuestCheckoutBody>;
+
+/**
+ * Résultat d'une commande mobile. Le stock est réservé sans date limite : une
+ * commande de produits n'est jamais annulée automatiquement, l'équipe la confirme
+ * ou l'annule dans l'ERP. `reservationExpiresAt` est donc toujours null.
+ */
+export const MobileCheckoutResult = CheckoutResult.extend({ reservationExpiresAt: IsoDateTime.nullable() });
+export type MobileCheckoutResult = z.infer<typeof MobileCheckoutResult>;

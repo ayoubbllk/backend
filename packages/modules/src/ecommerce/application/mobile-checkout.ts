@@ -66,7 +66,7 @@ export class MobileCheckout {
     });
   }
 
-  place(ctx: RequestContext, body: MobileShop.MobileCheckoutBody, idempotencyKey: string): Promise<Ecommerce.CheckoutResult> {
+  place(ctx: RequestContext, body: MobileShop.MobileCheckoutBody, idempotencyKey: string): Promise<MobileShop.MobileCheckoutResult> {
     return this.uow.run(ctx, { idempotency: { key: idempotencyKey, scope: 'shop.mobile.checkout', request: body } }, async (tx) => {
       const customer = await this.sales.customerOfUser(tx, requireUserId(tx.ctx));
       return this.insert(tx, { ...body, customerId: customer.id, guest: false });
@@ -82,7 +82,7 @@ export class MobileCheckout {
     });
   }
 
-  guestPlace(ctx: RequestContext, body: MobileShop.GuestCheckoutBody, idempotencyKey: string): Promise<Ecommerce.CheckoutResult> {
+  guestPlace(ctx: RequestContext, body: MobileShop.GuestCheckoutBody, idempotencyKey: string): Promise<MobileShop.MobileCheckoutResult> {
     return this.uow.run(ctx, { idempotency: { key: idempotencyKey, scope: 'shop.guest.checkout', request: body } }, async (tx) => {
       const customerId = await this.guests.resolve(tx, body.contact);
       const addressId = await this.guests.address(tx, customerId, body.contact.phone, body.address);
@@ -92,14 +92,15 @@ export class MobileCheckout {
 
   // ── Commun ──────────────────────────────────────────────────────────
 
-  private async insert(tx: TxContext, input: PlaceInput): Promise<Ecommerce.CheckoutResult> {
+  private async insert(tx: TxContext, input: PlaceInput): Promise<MobileShop.MobileCheckoutResult> {
     const customer = await this.sales.customerForSale(tx, input.customerId);
     const address = await this.sales.deliveryAddress(tx, customer.id, input.addressId);
     const { fulfillment, lines, totals, coupon, benefits } = await this.price(tx, customer.id, address.wilayaCode, input.items, input.shippingMethod, input.couponCode);
 
     const orderId = newId();
     const lineIds = lines.map(() => newId());
-    const expiresAt = new Date(Date.now() + fulfillment.reservationMinutes * 60_000);
+    // Pas d'expiration : la commande reste en attente jusqu'à ce que l'équipe la confirme ou l'annule.
+    const expiresAt = null;
     const number = await this.numbering.next(tx, 'ORDER', CHANNEL);
     await this.sales.insertOrder(tx, {
       id: orderId,
@@ -146,8 +147,8 @@ export class MobileCheckout {
       expiresAt,
       lines: lines.map((l, i) => ({ key: lineIds[i]!, variantId: l.variantId, quantityBase: l.quantityBase })),
     });
-    tx.outbox.publish('sales.order.placed', { orderId, channel: CHANNEL, expiresAt: expiresAt.toISOString() }, { aggregateId: orderId, branchId: fulfillment.branchId });
-    return { orderId, orderNumber: number, status: 'PENDING' as const, totals: totalsToStrings(totals), benefits, reservationExpiresAt: expiresAt.toISOString() };
+    tx.outbox.publish('sales.order.placed', { orderId, channel: CHANNEL, expiresAt }, { aggregateId: orderId, branchId: fulfillment.branchId });
+    return { orderId, orderNumber: number, status: 'PENDING' as const, totals: totalsToStrings(totals), benefits, reservationExpiresAt: expiresAt };
   }
 
   private async price(

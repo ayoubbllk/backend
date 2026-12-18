@@ -17,7 +17,7 @@ export interface EventEnvelope<TType extends string = string, TData = unknown> {
 
 export interface EventCatalog {
   'sales.order.completed': { orderId: string; channel: 'POS' | 'WEB' | 'MOBILE' | 'DISTRIBUTION' | 'BACKOFFICE'; storeId: string | null };
-  'sales.order.placed': { orderId: string; channel: 'WEB' | 'MOBILE'; expiresAt: string };
+  'sales.order.placed': { orderId: string; channel: 'WEB' | 'MOBILE'; expiresAt: string | null };
   'sales.order.cancelled': { orderId: string; reason: string };
   'sales.invoice.issued': { invoiceId: string; orderId: string | null; number: string };
   'sales.customer.updated': { customerId: string };

@@ -31,12 +31,12 @@ export class MobileShopController {
   @RequirePermission('shop.order')
   @RoutePriority('P2')
   @RateLimit({ points: 10, windowSeconds: 60, by: 'user' })
-  @Doc({ summary: 'Mobile : passer commande (paiement à la livraison)', response: Ecommerce.CheckoutResult, status: 201 })
+  @Doc({ summary: 'Mobile : passer commande (paiement à la livraison)', response: MobileShop.MobileCheckoutResult, status: 201 })
   place(
     @Ctx() ctx: RequestContext,
     @IdempotencyKey() key: string,
     @ZBody(MobileShop.MobileCheckoutBody) body: MobileShop.MobileCheckoutBody,
-  ): Promise<Ecommerce.CheckoutResult> {
+  ): Promise<MobileShop.MobileCheckoutResult> {
     return this.checkout.place(ctx, body, key);
   }
 
@@ -54,12 +54,12 @@ export class MobileShopController {
   @Post('guest/checkout')
   @RoutePriority('P2')
   @RateLimit({ points: 5, windowSeconds: 60, by: 'ip' })
-  @Doc({ summary: 'Mobile sans compte : passer commande (paiement à la livraison)', response: Ecommerce.CheckoutResult, status: 201 })
+  @Doc({ summary: 'Mobile sans compte : passer commande (paiement à la livraison)', response: MobileShop.MobileCheckoutResult, status: 201 })
   guestPlace(
     @Req() request: FastifyRequest,
     @IdempotencyKey() key: string,
     @ZBody(MobileShop.GuestCheckoutBody) body: MobileShop.GuestCheckoutBody,
-  ): Promise<Ecommerce.CheckoutResult> {
+  ): Promise<MobileShop.MobileCheckoutResult> {
     return this.checkout.guestPlace(this.shop.visitor(request.trace, preferredLocale(request)), body, key);
   }
 }

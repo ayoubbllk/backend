@@ -3,13 +3,14 @@ import { ARTISAN_ACCOUNTS } from '../platform';
 import { SalesModule } from '../sales';
 import { ArtisanApplications } from './application/artisan-applications';
 import { ArtisanDocuments } from './application/artisan-documents';
+import { ArtisanJobs, RequestChats } from './application/artisan-jobs';
 import { ClientServiceRequests } from './application/client-requests';
 import { Artisans } from './application/artisans';
 import { ServiceRequests } from './application/requests';
 import { ShopArtisanController } from './interface/artisan-application.controller';
 import { ErpArtisanDocumentsController, ShopArtisanDocumentsController } from './interface/artisan-documents.controller';
 import { ArtisanController } from './interface/artisan.controller';
-import { ClientRequestsController, ErpRequestAttachmentsController } from './interface/client-requests.controller';
+import { ArtisanJobsController, ClientRequestsController, ErpRequestAttachmentsController, RequestChatsController } from './interface/client-requests.controller';
 
 /**
  * Artisans : profils et vérification (accès au tarif artisan), zones, paliers,
@@ -18,8 +19,8 @@ import { ClientRequestsController, ErpRequestAttachmentsController } from './int
  */
 @Module({
   imports: [SalesModule],
-  controllers: [ArtisanController, ShopArtisanController, ShopArtisanDocumentsController, ErpArtisanDocumentsController, ClientRequestsController, ErpRequestAttachmentsController],
-  providers: [Artisans, ServiceRequests, ArtisanApplications, ArtisanDocuments, ClientServiceRequests, { provide: ARTISAN_ACCOUNTS, useExisting: ArtisanApplications }],
+  controllers: [ArtisanController, ShopArtisanController, ShopArtisanDocumentsController, ErpArtisanDocumentsController, ClientRequestsController, ErpRequestAttachmentsController, ArtisanJobsController, RequestChatsController],
+  providers: [Artisans, ServiceRequests, ArtisanApplications, ArtisanDocuments, ClientServiceRequests, ArtisanJobs, RequestChats, { provide: ARTISAN_ACCOUNTS, useExisting: ArtisanApplications }],
   exports: [ARTISAN_ACCOUNTS],
 })
 export class ArtisanModule {}

@@ -7,6 +7,7 @@ export * as Pos from './pos';
 export * as Sales from './sales';
 export * as Inventory from './inventory';
 export * as Ecommerce from './ecommerce';
+export * as MobileShop from './mobile-shop';
 export * as Finance from './finance';
 export * as Organization from './organization';
 export * as Access from './access';

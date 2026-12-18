@@ -13,6 +13,8 @@ import { ShopAdmin } from './application/shop-admin';
 import { ShopQueries } from './application/shop-queries';
 import { EcommerceAdminController } from './interface/ecommerce-admin.controller';
 import { ShopController } from './interface/shop.controller';
+import { MobileCheckout } from './application/mobile-checkout';
+import { MobileShopController } from './interface/mobile-shop.controller';
 
 /** Boutique (paniers, checkout) et son administration : commandes en ligne, expéditions, tarifs, paiements, avis, paniers. */
 @Module({})
@@ -21,7 +23,7 @@ export class EcommerceModule {
     return {
       module: EcommerceModule,
       imports: [CatalogModule, PricingModule, InventoryModule, SalesModule],
-      controllers: [ShopController, EcommerceAdminController],
+      controllers: [ShopController, EcommerceAdminController, MobileShopController],
       providers: [
         { provide: ECOMMERCE_OPTIONS, useValue: options },
         ShopContext,
@@ -30,6 +32,7 @@ export class EcommerceModule {
         OnlineOrders,
         ShopAdmin,
         ShopQueries,
+        MobileCheckout,
         // Port de l'inscription en ligne (identity le résout à l'exécution)
         { provide: ACCOUNT_PROVISIONER, useClass: ShopAccountProvisioner },
       ],

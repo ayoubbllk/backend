@@ -12,6 +12,7 @@ import { PinoNestLogger } from './logging';
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/;
 const BODY_LIMIT_BYTES = 1024 * 1024;
+const FILE_BODY_LIMIT_BYTES = 8 * 1024 * 1024;
 
 /**
  * Construit l'application HTTP (sans écouter) : utilisée par main.ts et par les
@@ -36,6 +37,8 @@ export async function createApp(config: ApiConfig, logger: Logger): Promise<Nest
   const fastify = app.getHttpAdapter().getInstance();
   await fastify.register(fastifyCookie);
   await fastify.register(fastifyHelmet, { contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'same-site' } });
+  // Fichiers envoyés tels quels (justificatifs artisan) : limite propre, plus haute que le JSON.
+  fastify.addContentTypeParser(['image/jpeg', 'image/png', 'application/pdf'], { parseAs: 'buffer', bodyLimit: FILE_BODY_LIMIT_BYTES }, (_req, body, done) => done(null, body));
 
   // Trace W3C : prolongée depuis l'en-tête entrant ou créée ; portée par chaque log,
   // chaque écriture d'audit (app.request_id) et chaque événement outbox (traceparent).

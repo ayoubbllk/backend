@@ -167,6 +167,11 @@ export class Artisans {
       if (action === 'verify' || action === 'reinstate') {
         // Séparation des tâches : l'accès au tarif artisan est accordé par une autre personne que l'inscripteur.
         if (p.created_by === userId || p.user_id === userId) throw new AppError('SEGREGATION_OF_DUTIES');
+        // Justificatifs : une pièce d'identité acceptée est exigée avant la première vérification.
+        if (action === 'verify') {
+          const idOk = await sql<{ n: number }>`SELECT count(*)::int AS n FROM artisan.artisan_documents WHERE artisan_id = ${id}::uuid AND type = 'ID_CARD' AND status = 'ACCEPTED'`.execute(tx.db);
+          if (!idOk.rows[0]!.n) throw new AppError('BUSINESS_RULE_VIOLATED', 'Acceptez d’abord la pièce d’identité de l’artisan');
+        }
         await sql`UPDATE artisan.artisan_profiles SET status = 'VERIFIED', verified_by = ${userId}::uuid, verified_at = now(), review_note = NULL WHERE id = ${id}::uuid`.execute(tx.db);
         // Le compte de l'artisan reçoit le rôle ARTISAN : l'application mobile s'ouvre côté artisan.
         await this.roles.grant(tx, { userId: p.user_id, roleCode: 'ARTISAN', assignedBy: userId, via: `artisan-${action}` });

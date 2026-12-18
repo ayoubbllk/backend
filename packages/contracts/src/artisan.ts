@@ -272,3 +272,26 @@ export const Application = z.object({
 });
 export type Application = z.infer<typeof Application>;
 
+
+// ---------------------------------------------------------------- justificatifs (« Devenir artisan »)
+
+/** Types de pièces (contrainte ck_artisan_docs_type). Pièce d'identité obligatoire pour être vérifié. */
+export const ArtisanDocumentType = z.enum(['ID_CARD', 'ARTISAN_CARD', 'RC', 'NIF', 'INSURANCE', 'DIPLOMA', 'OTHER']);
+export type ArtisanDocumentType = z.infer<typeof ArtisanDocumentType>;
+export const ArtisanDocumentStatus = z.enum(['PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED']);
+export type ArtisanDocumentStatus = z.infer<typeof ArtisanDocumentStatus>;
+
+export const ArtisanDocument = z.object({
+  id: Uuid,
+  type: ArtisanDocumentType,
+  status: ArtisanDocumentStatus.describe('PENDING : à contrôler ; ACCEPTED ; REJECTED : à renvoyer'),
+  mime: z.string().describe('image/jpeg, image/png ou application/pdf'),
+  sizeBytes: z.number().int(),
+  createdAt: IsoDateTime,
+});
+export type ArtisanDocument = z.infer<typeof ArtisanDocument>;
+
+export const DocumentTypeParam = z.strictObject({ type: ArtisanDocumentType });
+export const DocumentIdParam = z.strictObject({ documentId: Uuid });
+export const ArtisanDocumentParam = z.strictObject({ id: Uuid, documentId: Uuid });
+export const ArtisanDocumentReviewParam = z.strictObject({ id: Uuid, documentId: Uuid, decision: z.enum(['accept', 'reject']) });

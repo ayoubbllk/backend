@@ -24,4 +24,7 @@ export interface Subscription {
  */
 export const SUBSCRIPTIONS: Partial<Record<EventType, readonly Subscription[]>> = {
   'sales.order.completed': [{ consumer: 'reporting.daily-sales', queue: 'reporting' }],
+  'artisan.profile.verified': [{ consumer: 'notifications.dispatch', queue: 'notifications' }],
+  'ecommerce.order.confirmed': [{ consumer: 'notifications.dispatch', queue: 'notifications' }],
+  'ecommerce.shipment.shipped': [{ consumer: 'notifications.dispatch', queue: 'notifications' }],
 };

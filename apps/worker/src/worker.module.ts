@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { InventoryModule } from '@erp/modules/inventory';
+import { NotificationModule } from '@erp/modules/notification';
 import { PlatformModule, type WorkerConfig } from '@erp/modules/platform';
 import { ReportingModule } from '@erp/modules/reporting';
 import { SalesModule } from '@erp/modules/sales';
@@ -26,6 +27,7 @@ export class WorkerModule {
         InventoryModule,
         SalesModule,
         ReportingModule,
+        NotificationModule,
       ],
       providers: [
         { provide: QUEUE_CONNECTION, useValue: connection },

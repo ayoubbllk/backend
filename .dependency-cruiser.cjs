@@ -25,6 +25,8 @@ const FORBIDDEN_CALLS = {
   // comme la caisse ; jamais par la caisse elle-même.
   distribution: ['identity', 'organization', 'catalog', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'hr', 'artisan'],
   hr: ['identity', 'organization', 'pricing', 'catalog', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'sales', 'inventory'],
+  notification: ['identity', 'organization', 'pricing', 'catalog', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'distribution', 'hr', 'sales', 'artisan', 'crm'],
+  crm: ['identity', 'organization', 'pricing', 'catalog', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'distribution', 'hr', 'artisan'],
   // Artisans : appelle identity (rôle ARTISAN à la validation d'une candidature) et sales (fiche client).
   artisan: ['organization', 'pricing', 'catalog', 'inventory', 'finance', 'pos', 'ecommerce', 'reporting', 'audit', 'purchasing', 'distribution', 'hr'],
 };

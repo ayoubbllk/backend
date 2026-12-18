@@ -21,7 +21,9 @@
     "./purchasing": "./dist/purchasing/index.js",
     "./distribution": "./dist/distribution/index.js",
     "./hr": "./dist/hr/index.js",
-    "./artisan": "./dist/artisan/index.js"
+    "./artisan": "./dist/artisan/index.js",
+    "./crm": "./dist/crm/index.js",
+    "./notification": "./dist/notification/index.js"
   },
   "dependencies": {
     "@erp/contracts": "workspace:*",

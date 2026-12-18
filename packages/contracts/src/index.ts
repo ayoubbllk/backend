@@ -18,3 +18,6 @@ export * as Supervision from './supervision';
 export * as Hr from './hr';
 export * as Payroll from './payroll';
 export * as Artisan from './artisan';
+export * as Crm from './crm';
+export * as Notification from './notification';
+export * as Reporting from './reporting';

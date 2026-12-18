@@ -65,7 +65,7 @@ export function buildOpenApi(discovery: DiscoveryService, scanner: MetadataScann
       const surface = reflector.getAllAndOverride<string | undefined>(SURFACE_KEY, targets) ?? 'SYSTEM';
       const priority = reflector.getAllAndOverride<string | undefined>(PRIORITY_KEY, targets) ?? 'P2';
 
-      const fullPath = `/${[controllerPath, routePath].filter(Boolean).join('/')}`.replace(/\/+/g, '/').replace(/:(\w+)/g, '{$1}');
+      const fullPath = `/${[controllerPath, routePath].filter(Boolean).join('/')}`.replace(/\/+/g, '/').replace(/(.)\/$/, '$1').replace(/:(\w+)/g, '{$1}');
       const status = String(doc.status ?? (httpMethod === 'post' ? 201 : 200));
       const headers: JsonSchema[] = [];
       if (doc.idempotent) headers.push({ name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string' } });

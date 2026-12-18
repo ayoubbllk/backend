@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import type { EventEnvelope } from '@erp/contracts';
-import { DailySalesProjector } from '@erp/modules/reporting';
+import { type DispatchedEvent, NotificationDispatcher } from '@erp/modules/notification';
+import { DailySalesProjector, ReportingProjections } from '@erp/modules/reporting';
 import { type Job, Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { Maintenance } from './maintenance';
@@ -16,6 +17,8 @@ const SCHEDULES: ReadonlyArray<{ id: string; pattern: string; queue: QueueName }
   { id: 'projections.check', pattern: '30 2 * * *', queue: 'reporting' },
   { id: 'invoices.verify-chain', pattern: '0 3 * * *', queue: 'reporting' },
   { id: 'audit.checkpoint', pattern: '30 3 * * *', queue: 'reporting' },
+  { id: 'reporting.route-performance', pattern: '*/15 * * * *', queue: 'reporting' },
+  { id: 'reporting.stock-snapshot', pattern: '55 23 * * *', queue: 'reporting' },
 ];
 
 export function createQueues(connection: Redis): Map<string, Queue> {
@@ -51,6 +54,8 @@ export class QueueProcessors implements OnApplicationBootstrap, OnApplicationShu
     @Inject(QUEUE_REGISTRY) private readonly queues: ReadonlyMap<string, Queue>,
     private readonly maintenance: Maintenance,
     private readonly dailySales: DailySalesProjector,
+    private readonly notifications: NotificationDispatcher,
+    private readonly projections: ReportingProjections,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -86,6 +91,8 @@ export class QueueProcessors implements OnApplicationBootstrap, OnApplicationShu
     switch (job.name) {
       case 'reporting.daily-sales':
         return this.dailySales.handle(job.data as EventEnvelope<'sales.order.completed', { orderId: string; channel: 'POS'; storeId: string | null }>);
+      case 'notifications.dispatch':
+        return this.notifications.handle(job.data as DispatchedEvent);
       case 'reservations.expire':
         return this.maintenance.expireReservations();
       case 'outbox.lag':
@@ -98,6 +105,10 @@ export class QueueProcessors implements OnApplicationBootstrap, OnApplicationShu
         return this.maintenance.checkProjections();
       case 'invoices.verify-chain':
         return this.maintenance.verifyInvoiceChains();
+      case 'reporting.route-performance':
+        return this.projections.refreshRoutes();
+      case 'reporting.stock-snapshot':
+        return this.projections.snapshotStock();
       case 'audit.checkpoint':
         return this.maintenance.checkpointAuditChain();
       default:

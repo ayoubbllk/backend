@@ -96,6 +96,7 @@ export class OnlineOrders {
         const kept = await this.inventory.keepReservations(tx, order.lines.map((l) => l.id));
         if (kept.size !== order.lines.length) throw new AppError('RESERVATION_INVALID', 'Réservation expirée : la commande sera annulée par le système, le client doit commander à nouveau');
         await this.sales.setOnlineOrderStatus(tx, order, 'CONFIRMED');
+        tx.outbox.publish('ecommerce.order.confirmed', { orderId: order.id, customerId: order.customerId, number: order.number }, { aggregateId: order.id, branchId: order.branchId });
       } else if (action === 'prepare') {
         assertAllowed(ctx, 'orders.fulfil', { branchId: order.branchId });
         if (order.status !== 'CONFIRMED') throw new AppError('INVALID_TRANSITION', undefined, { status: order.status });
@@ -153,6 +154,8 @@ export class OnlineOrders {
         const costs = await this.inventory.issueReserved(tx, { orderLineIds: order.lines.map((l) => l.id), sourceType: 'SHIPMENT', sourceId: shipmentId });
         if (costs.size !== order.lines.length) throw new AppError('RESERVATION_INVALID', 'Réservation absente pour une ligne');
         await this.sales.setOnlineOrderStatus(tx, order, 'OUT_FOR_DELIVERY', { lineCosts: costs });
+        const sent = (await sql<{ carrier: string | null; tracking_number: string | null }>`SELECT carrier, coalesce(${body.trackingNumber ?? null}, tracking_number) AS tracking_number FROM ecommerce.shipments WHERE id = ${shipmentId}::uuid`.execute(tx.db)).rows[0]!;
+        tx.outbox.publish('ecommerce.shipment.shipped', { orderId: order.id, customerId: order.customerId, number: order.number, carrier: sent.carrier, trackingNumber: sent.tracking_number }, { aggregateId: shipmentId, branchId: order.branchId });
       } else if (body.status === 'SHIPPED' && order.status === 'READY') {
         await this.sales.setOnlineOrderStatus(tx, order, 'OUT_FOR_DELIVERY');
       }

@@ -24,6 +24,9 @@ import { PosModule } from '@erp/modules/pos';
 import { PricingModule } from '@erp/modules/pricing';
 import { PurchasingModule } from '@erp/modules/purchasing';
 import { HrModule } from '@erp/modules/hr';
+import { CrmModule } from '@erp/modules/crm';
+import { NotificationModule } from '@erp/modules/notification';
+import { ReportingModule } from '@erp/modules/reporting';
 import { SalesModule } from '@erp/modules/sales';
 import { HealthController } from './health.controller';
 import { buildOpenApi } from './openapi';
@@ -111,6 +114,9 @@ export class AppModule {
         DistributionModule,
         HrModule,
         ArtisanModule,
+        NotificationModule,
+        CrmModule,
+        ReportingModule,
         FinanceModule,
         SalesModule,
         PosModule,

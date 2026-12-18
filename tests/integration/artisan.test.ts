@@ -30,7 +30,7 @@ describe('Artisans', () => {
     const customer = async (name: string) =>
       (await t.admin.query<{ id: string }>(`INSERT INTO sales.customers (company_id, code, display_name, phone) VALUES ($1, $2, $3, $4) RETURNING id`, [t.world.companyId, `C-${name}-${suffix}`, name, phone])).rows[0]!.id;
     artisanCustomer = await customer('Plomberie Amrani');
-    requester = await customer('Famille Saadi');
+    requester = (await t.admin.query<{ id: string }>(`INSERT INTO sales.customers (company_id, code, display_name, phone) VALUES ($1, $2, 'Famille Saadi', $3) RETURNING id`, [t.world.companyId, `C-SAADI-${suffix}`, `${phone}9`])).rows[0]!.id;
     await t.admin.query(`INSERT INTO core.users (phone, password_hash, status) VALUES ($1, 'x', 'ACTIVE')`, [phone]);
     await t.admin.query(
       `INSERT INTO sales.customer_addresses (customer_id, label, wilaya_code, commune, address_line) VALUES ($1, 'Domicile', 16, 'Hydra', '12 rue des Pins')`,

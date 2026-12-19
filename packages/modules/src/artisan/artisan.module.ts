@@ -10,7 +10,7 @@ import { ServiceRequests } from './application/requests';
 import { ShopArtisanController } from './interface/artisan-application.controller';
 import { ErpArtisanDocumentsController, ShopArtisanDocumentsController } from './interface/artisan-documents.controller';
 import { ArtisanController } from './interface/artisan.controller';
-import { ArtisanJobsController, ClientRequestsController, ErpRequestAttachmentsController, RequestChatsController } from './interface/client-requests.controller';
+import { ArtisanJobsController, ClientRequestsController, ErpRequestAttachmentsController, ErpRequestFollowUpController, RequestChatsController } from './interface/client-requests.controller';
 
 /**
  * Artisans : profils et vérification (accès au tarif artisan), zones, paliers,
@@ -19,7 +19,7 @@ import { ArtisanJobsController, ClientRequestsController, ErpRequestAttachmentsC
  */
 @Module({
   imports: [SalesModule],
-  controllers: [ArtisanController, ShopArtisanController, ShopArtisanDocumentsController, ErpArtisanDocumentsController, ClientRequestsController, ErpRequestAttachmentsController, ArtisanJobsController, RequestChatsController],
+  controllers: [ArtisanController, ShopArtisanController, ShopArtisanDocumentsController, ErpArtisanDocumentsController, ClientRequestsController, ErpRequestAttachmentsController, ArtisanJobsController, RequestChatsController, ErpRequestFollowUpController],
   providers: [Artisans, ServiceRequests, ArtisanApplications, ArtisanDocuments, ClientServiceRequests, ArtisanJobs, RequestChats, { provide: ARTISAN_ACCOUNTS, useExisting: ArtisanApplications }],
   exports: [ARTISAN_ACCOUNTS],
 })

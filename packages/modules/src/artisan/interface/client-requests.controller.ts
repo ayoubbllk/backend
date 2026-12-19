@@ -29,7 +29,7 @@ export class ClientRequestsController {
   @RequirePermission('shop.account')
   @RoutePriority('P2')
   @RateLimit({ points: 10, windowSeconds: 60, by: 'user' })
-  @Doc({ summary: 'Envoyer une demande d’intervention à l’équipe', response: MobileServices.ClientRequestDetail, status: 201 })
+  @Doc({ summary: 'Envoyer une demande d’intervention (équipe BigPod ou artisan choisi)', response: MobileServices.ClientRequestDetail, status: 201 })
   create(
     @Ctx() ctx: RequestContext,
     @IdempotencyKey() key: string,
@@ -41,7 +41,7 @@ export class ClientRequestsController {
   @Get(':id')
   @RequirePermission('shop.account')
   @RoutePriority('P2')
-  @Doc({ summary: 'Une demande : état, photos, devis', response: MobileServices.ClientRequestDetail })
+  @Doc({ summary: 'Une demande : état, photos, artisans contactés', response: MobileServices.ClientRequestDetail })
   get(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ClientRequestDetail> {
     return this.requests.get(ctx, p.id);
   }
@@ -50,7 +50,7 @@ export class ClientRequestsController {
   @HttpCode(200)
   @RequirePermission('shop.account')
   @RoutePriority('P2')
-  @Doc({ summary: 'Annuler sa demande (tant qu’aucun devis n’est accepté)', response: MobileServices.ClientRequestDetail })
+  @Doc({ summary: 'Annuler sa demande (tant qu’elle n’est pas terminée)', response: MobileServices.ClientRequestDetail })
   cancel(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ClientRequestDetail> {
     return this.requests.cancel(ctx, p.id);
   }
@@ -58,7 +58,7 @@ export class ClientRequestsController {
   @Get(':id/artisans')
   @RequirePermission('shop.account')
   @RoutePriority('P2')
-  @Doc({ summary: 'Artisans vérifiés du métier à qui demander un devis', response: z.array(MobileServices.ArtisanChoice) })
+  @Doc({ summary: 'Artisans vérifiés du métier à contacter', response: z.array(MobileServices.ArtisanChoice) })
   artisans(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ArtisanChoice[]> {
     return this.requests.artisanChoices(ctx, p.id);
   }
@@ -68,7 +68,7 @@ export class ClientRequestsController {
   @RequirePermission('shop.account')
   @RoutePriority('P2')
   @RateLimit({ points: 10, windowSeconds: 60, by: 'user' })
-  @Doc({ summary: 'Demander un devis à un à trois artisans (ouvre une discussion avec chacun)', response: MobileServices.ClientRequestDetail })
+  @Doc({ summary: 'Contacter un à trois artisans (ouvre une discussion avec chacun)', response: MobileServices.ClientRequestDetail })
   choose(
     @Ctx() ctx: RequestContext,
     @ZParams(MobileServices.ClientRequestIdParam) p: { id: string },
@@ -77,13 +77,49 @@ export class ClientRequestsController {
     return this.requests.chooseArtisans(ctx, p.id, body.artisanIds);
   }
 
-  @Post(':id/quotes/:quoteId/accept')
+  @Post(':id/artisans/:artisanId/confirm')
   @HttpCode(200)
   @RequirePermission('shop.account')
   @RoutePriority('P2')
-  @Doc({ summary: 'Accepter un devis (les autres sont refusés)', response: MobileServices.ClientRequestDetail })
-  accept(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientQuoteParam) p: { id: string; quoteId: string }): Promise<MobileServices.ClientRequestDetail> {
-    return this.requests.acceptQuote(ctx, p.id, p.quoteId);
+  @Doc({ summary: 'Confirmer un artisan qui a accepté (les autres sont écartés)', response: MobileServices.ClientRequestDetail })
+  confirmArtisan(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientArtisanParam) p: { id: string; artisanId: string }): Promise<MobileServices.ClientRequestDetail> {
+    return this.requests.confirmArtisan(ctx, p.id, p.artisanId);
+  }
+
+  @Post(':id/change-artisan')
+  @HttpCode(200)
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Changer d’artisan (2 fois au plus)', response: MobileServices.ClientRequestDetail })
+  changeArtisan(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ClientRequestDetail> {
+    return this.requests.changeArtisan(ctx, p.id);
+  }
+
+  @Post(':id/done')
+  @HttpCode(200)
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @Doc({ summary: '« C’est fait » : le travail est terminé', response: MobileServices.ClientRequestDetail })
+  confirmDone(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ClientRequestDetail> {
+    return this.requests.confirmDone(ctx, p.id);
+  }
+
+  @Post(':id/not-done')
+  @HttpCode(200)
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @Doc({ summary: '« Pas encore » : le travail n’est pas fini', response: MobileServices.ClientRequestDetail })
+  notDoneYet(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ClientRequestDetail> {
+    return this.requests.notDoneYet(ctx, p.id);
+  }
+
+  @Post(':id/to-bigpod')
+  @HttpCode(200)
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Confier la demande à l’équipe BigPod', response: MobileServices.ClientRequestDetail })
+  toBigpod(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ClientRequestDetail> {
+    return this.requests.toBigpod(ctx, p.id);
   }
 
   @Post(':id/attachments')
@@ -111,7 +147,7 @@ export class ClientRequestsController {
   }
 }
 
-/** Espace artisan de l'application : demandes où un client l'a choisi, devis, refus. */
+/** Espace artisan de l'application : demandes où un client l'a contacté, réponse, fin du travail. */
 @ApiSurface('WEB')
 @Controller('shop/v1/mobile/artisan/jobs')
 export class ArtisanJobsController {
@@ -120,7 +156,7 @@ export class ArtisanJobsController {
   @Get()
   @RequirePermission('quotes.manage')
   @RoutePriority('P2')
-  @Doc({ summary: 'Demandes où des clients m’ont choisi (100 dernières)', response: z.array(MobileServices.ArtisanJobSummary) })
+  @Doc({ summary: 'Demandes où des clients m’ont contacté (100 dernières)', response: z.array(MobileServices.ArtisanJobSummary) })
   list(@Ctx() ctx: RequestContext): Promise<MobileServices.ArtisanJobSummary[]> {
     return this.jobs.list(ctx);
   }
@@ -128,30 +164,34 @@ export class ArtisanJobsController {
   @Get(':id')
   @RequirePermission('quotes.manage')
   @RoutePriority('P2')
-  @Doc({ summary: 'Une demande : besoin, photos, mon devis', response: MobileServices.ArtisanJobDetail })
+  @Doc({ summary: 'Une demande : besoin, photos, adresse une fois confirmé', response: MobileServices.ArtisanJobDetail })
   get(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ArtisanJobDetail> {
     return this.jobs.get(ctx, p.id);
   }
 
-  @Post(':id/quote')
-  @HttpCode(201)
+  @Post(':id/accept')
+  @HttpCode(200)
   @RequirePermission('quotes.manage')
   @RoutePriority('P2')
-  @RateLimit({ points: 20, windowSeconds: 60, by: 'user' })
-  @Doc({ summary: 'Envoyer mon devis au client', status: 201, response: MobileServices.ArtisanJobDetail })
-  quote(
-    @Ctx() ctx: RequestContext,
-    @ZParams(MobileServices.ClientRequestIdParam) p: { id: string },
-    @ZBody(MobileServices.ArtisanQuoteBody) body: MobileServices.ArtisanQuoteBody,
-  ): Promise<MobileServices.ArtisanJobDetail> {
-    return this.jobs.quote(ctx, p.id, body);
+  @Doc({ summary: '« J’accepte » : prêt à prendre la demande', response: MobileServices.ArtisanJobDetail })
+  accept(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ArtisanJobDetail> {
+    return this.jobs.accept(ctx, p.id);
+  }
+
+  @Post(':id/work-done')
+  @HttpCode(200)
+  @RequirePermission('quotes.manage')
+  @RoutePriority('P2')
+  @Doc({ summary: '« Travail terminé »', response: MobileServices.ArtisanJobDetail })
+  workDone(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ArtisanJobDetail> {
+    return this.jobs.workDone(ctx, p.id);
   }
 
   @Post(':id/decline')
   @HttpCode(200)
   @RequirePermission('quotes.manage')
   @RoutePriority('P3')
-  @Doc({ summary: 'Ne pas prendre cette demande', response: MobileServices.ArtisanJobDetail })
+  @Doc({ summary: '« Je ne peux pas » : ne pas prendre cette demande', response: MobileServices.ArtisanJobDetail })
   decline(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ArtisanJobDetail> {
     return this.jobs.decline(ctx, p.id);
   }
@@ -230,5 +270,37 @@ export class ErpRequestAttachmentsController {
   async file(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestFileParam) p: { id: string; attachmentId: string }, @Res() reply: FastifyReply): Promise<void> {
     const { mime, content } = await this.requests.erpFile(ctx, p.id, p.attachmentId);
     await reply.header('content-type', mime).header('cache-control', 'private, no-store').header('content-disposition', 'inline').send(content);
+  }
+}
+
+/** Suivi des demandes par l'équipe BigPod : client à appeler, clôture, demandes sans nouvelles. */
+@ApiSurface('ERP')
+@Controller('erp/v1')
+export class ErpRequestFollowUpController {
+  constructor(private readonly requests: ClientServiceRequests) {}
+
+  @Get('service-requests-stale')
+  @RequirePermission(READ)
+  @RoutePriority('P3')
+  @Doc({ summary: 'Demandes avec artisan confirmé depuis plus de 30 jours, sans clôture : appeler le client', response: z.array(MobileServices.ErpRequestFollowUp) })
+  stale(@Ctx() ctx: RequestContext): Promise<MobileServices.ErpRequestFollowUp[]> {
+    return this.requests.erpStale(ctx);
+  }
+
+  @Get('service-requests/:id/follow-up')
+  @RequirePermission(READ)
+  @RoutePriority('P3')
+  @Doc({ summary: 'Qui traite la demande (équipe ou artisan), téléphone du client, artisans contactés', response: MobileServices.ErpRequestFollowUp })
+  followUp(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ErpRequestFollowUp> {
+    return this.requests.erpFollowUp(ctx, p.id);
+  }
+
+  @Post('service-requests/:id/close')
+  @HttpCode(200)
+  @RequirePermission('artisans.manage')
+  @RoutePriority('P3')
+  @Doc({ summary: 'Clôturer la demande (après l’appel au client) : elle passe dans l’historique du client', response: MobileServices.ErpRequestFollowUp })
+  close(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ErpRequestFollowUp> {
+    return this.requests.erpClose(ctx, p.id);
   }
 }

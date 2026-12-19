@@ -208,11 +208,17 @@ export interface ArtisanServiceAreas {
 
 export interface ArtisanServiceRequests {
   address_id: string | null;
+  artisan_changes: Generated<number>;
+  artisan_done_at: Timestamp | null;
+  closed_at: Timestamp | null;
+  closed_reason: string | null;
+  confirmed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   created_by: Generated<string | null>;
   customer_id: string;
   description: string;
   desired_date: string | null;
+  handled_by: Generated<string>;
   id: Generated<string>;
   specialty_id: string;
   status: Generated<string>;

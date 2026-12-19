@@ -1,4 +1,5 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { ServiceRequestDeadlines } from '@erp/modules/artisan';
 import { InventoryModule } from '@erp/modules/inventory';
 import { NotificationModule } from '@erp/modules/notification';
 import { PlatformModule, type WorkerConfig } from '@erp/modules/platform';
@@ -37,6 +38,7 @@ export class WorkerModule {
           useValue: { outboxBatchSize: config.OUTBOX_BATCH_SIZE, outboxPollMs: config.OUTBOX_POLL_MS, listenUrl: config.DATABASE_URL_WORKER },
         },
         Maintenance,
+        ServiceRequestDeadlines,
         OutboxRelay,
         QueueProcessors,
       ],

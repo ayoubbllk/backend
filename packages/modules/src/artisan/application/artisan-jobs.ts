@@ -2,15 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import type { MobileServices } from '@erp/contracts';
-import { AppError, Money, type RequestContext, requireUserId } from '@erp/kernel';
+import { AppError, type RequestContext, requireUserId } from '@erp/kernel';
 import { sql } from 'kysely';
 import { notFound, type TxContext, UnitOfWork } from '../../platform';
 import { kindOf, numberOf, OWNER_TYPE, storageRoot } from './client-requests';
 
 type Db = Pick<TxContext, 'db'>['db'];
 
-/** Demandes encore ouvertes aux devis. */
-const QUOTABLE = ['OPEN', 'QUOTED'];
 /** Messages renvoyés par discussion (les plus récents). */
 const MESSAGES_PAGE = 200;
 
@@ -23,9 +21,9 @@ async function myArtisan(db: Db, userId: string): Promise<{ id: string }> {
 }
 
 /**
- * Espace artisan de l'application : les demandes où un client l'a choisi, le
- * devis qu'il envoie lui-même (montant et contenu), et le refus. L'adresse
- * complète n'est montrée qu'une fois son devis accepté.
+ * Espace artisan de l'application : les demandes où un client l'a contacté.
+ * Il répond « J'accepte » ou « Je ne peux pas » ; une fois confirmé par le
+ * client, il voit l'adresse complète et déclare « Travail terminé ».
  */
 @Injectable()
 export class ArtisanJobs {
@@ -50,41 +48,34 @@ export class ArtisanJobs {
     });
   }
 
-  /** Devis de l'artisan : un seul par demande, tant que le client n'a rien accepté. */
-  quote(ctx: RequestContext, id: string, body: MobileServices.ArtisanQuoteBody): Promise<MobileServices.ArtisanJobDetail> {
-    return this.uow.run(ctx, { reason: 'Devis envoyé par l’artisan depuis l’application' }, async (tx) => {
-      const userId = requireUserId(tx.ctx);
-      const me = await myArtisan(tx.db, userId);
-      const r = await this.invited(tx.db, me.id, id, true);
-      if (!QUOTABLE.includes(r.status)) throw new AppError('INVALID_TRANSITION', 'Demande déjà attribuée ou close', { status: r.status });
-      if (r.invitation === 'DECLINED') throw new AppError('INVALID_TRANSITION', 'Vous avez refusé cette demande');
-      const existing = await sql`SELECT 1 FROM artisan.quotes WHERE request_id = ${id}::uuid AND artisan_id = ${me.id}::uuid`.execute(tx.db);
-      if (existing.rows.length) throw new AppError('CONFLICT', 'Devis déjà envoyé pour cette demande');
-      if (body.validUntil && body.validUntil < today()) throw new AppError('BUSINESS_RULE_VIOLATED', 'Date de validité déjà passée');
-      const amount = Money.of(body.amount);
-      if (amount.isZero()) throw new AppError('VALIDATION_FAILED', 'Montant du devis à saisir');
-      await sql`
-        INSERT INTO artisan.quotes (request_id, artisan_id, amount, details, valid_until, status)
-        VALUES (${id}::uuid, ${me.id}::uuid, ${amount.toString()}::numeric, ${JSON.stringify({ description: body.description })}::jsonb, ${body.validUntil ?? null}::date, 'SENT')`.execute(tx.db);
-      await sql`UPDATE artisan.request_artisans SET status = 'QUOTED' WHERE request_id = ${id}::uuid AND artisan_id = ${me.id}::uuid`.execute(tx.db);
-      if (r.status === 'OPEN') await sql`UPDATE artisan.service_requests SET status = 'QUOTED' WHERE id = ${id}::uuid`.execute(tx.db);
-      return this.detail(tx.db, me.id, userId, id);
+  /** « J'accepte » : l'artisan est prêt à prendre la demande ; le client le confirme ensuite. */
+  accept(ctx: RequestContext, id: string): Promise<MobileServices.ArtisanJobDetail> {
+    return this.act(ctx, id, 'L’artisan accepte la demande', async (db, r, artisanId) => {
+      if (r.status !== 'OPEN') throw new AppError('INVALID_TRANSITION', 'Le client a déjà confirmé un artisan ou la demande est close', { status: r.status });
+      if (r.invitation !== 'INVITED' && r.invitation !== 'VIEWED') throw new AppError('INVALID_TRANSITION', 'Réponse déjà donnée', { status: r.invitation });
+      await sql`UPDATE artisan.request_artisans SET status = 'ACCEPTED' WHERE request_id = ${id}::uuid AND artisan_id = ${artisanId}::uuid`.execute(db);
     });
   }
 
-  /** L'artisan ne prend pas cette demande (avant d'avoir envoyé un devis). */
+  /** « Je ne peux pas » : avant la confirmation du client. */
   decline(ctx: RequestContext, id: string): Promise<MobileServices.ArtisanJobDetail> {
-    return this.uow.run(ctx, { reason: 'Demande refusée par l’artisan' }, async (tx) => {
-      const userId = requireUserId(tx.ctx);
-      const me = await myArtisan(tx.db, userId);
-      const r = await this.invited(tx.db, me.id, id, true);
-      if (r.invitation !== 'INVITED' && r.invitation !== 'VIEWED') throw new AppError('INVALID_TRANSITION', 'Refus possible seulement avant l’envoi du devis', { status: r.invitation });
-      await sql`UPDATE artisan.request_artisans SET status = 'DECLINED' WHERE request_id = ${id}::uuid AND artisan_id = ${me.id}::uuid`.execute(tx.db);
-      return this.detail(tx.db, me.id, userId, id);
+    return this.act(ctx, id, 'Demande refusée par l’artisan', async (db, r, artisanId) => {
+      if (r.status !== 'OPEN' || !['INVITED', 'VIEWED', 'ACCEPTED'].includes(r.invitation)) {
+        throw new AppError('INVALID_TRANSITION', 'Refus possible seulement avant la confirmation du client', { status: r.invitation });
+      }
+      await sql`UPDATE artisan.request_artisans SET status = 'DECLINED' WHERE request_id = ${id}::uuid AND artisan_id = ${artisanId}::uuid`.execute(db);
     });
   }
 
-  /** Photo ou vidéo de la demande, pour l'artisan choisi. */
+  /** « Travail terminé » : le client confirme ou répond « pas encore » (7 jours sans réponse = terminé). */
+  workDone(ctx: RequestContext, id: string): Promise<MobileServices.ArtisanJobDetail> {
+    return this.act(ctx, id, 'L’artisan déclare le travail terminé', async (db, r) => {
+      if (r.status !== 'ACCEPTED' || r.invitation !== 'SELECTED') throw new AppError('INVALID_TRANSITION', 'Le client ne vous a pas confirmé sur cette demande', { status: r.status });
+      await sql`UPDATE artisan.service_requests SET artisan_done_at = coalesce(artisan_done_at, now()) WHERE id = ${id}::uuid`.execute(db);
+    });
+  }
+
+  /** Photo ou vidéo de la demande, pour l'artisan contacté. */
   async file(ctx: RequestContext, id: string, attachmentId: string): Promise<{ mime: string; content: Buffer }> {
     const a = await this.uow.run(ctx, {}, async (tx) => {
       const me = await myArtisan(tx.db, requireUserId(tx.ctx));
@@ -102,12 +93,27 @@ export class ArtisanJobs {
     return { mime: a.mime, content };
   }
 
+  private act(
+    ctx: RequestContext,
+    id: string,
+    reason: string,
+    apply: (db: Db, r: { status: string; invitation: string }, artisanId: string) => Promise<void>,
+  ): Promise<MobileServices.ArtisanJobDetail> {
+    return this.uow.run(ctx, { reason }, async (tx) => {
+      const userId = requireUserId(tx.ctx);
+      const me = await myArtisan(tx.db, userId);
+      const r = await this.invited(tx.db, me.id, id, true);
+      await apply(tx.db, r, me.id);
+      return this.detail(tx.db, me.id, userId, id);
+    });
+  }
+
   private async invited(db: Db, artisanId: string, id: string, lock = false) {
     const r = (
       await sql<{ status: string; invitation: string }>`
         SELECT r.status, ra.status AS invitation FROM artisan.service_requests r
         JOIN artisan.request_artisans ra ON ra.request_id = r.id AND ra.artisan_id = ${artisanId}::uuid
-        WHERE r.id = ${id}::uuid ${lock ? sql`FOR UPDATE OF r, ra` : sql``}`.execute(db)
+        WHERE r.id = ${id}::uuid AND r.handled_by = 'ARTISAN' ${lock ? sql`FOR UPDATE OF r, ra` : sql``}`.execute(db)
     ).rows[0];
     if (!r) throw notFound('service_request');
     return r;
@@ -116,7 +122,7 @@ export class ArtisanJobs {
   private async detail(db: Db, artisanId: string, userId: string, id: string): Promise<MobileServices.ArtisanJobDetail> {
     const r = (await sql<JobRow & { address: string | null }>`
       SELECT ${jobColumns(userId)},
-             CASE WHEN ra.status = 'SELECTED' AND ad.id IS NOT NULL THEN ad.address_line || ', ' || ad.commune END AS address
+             CASE WHEN ra.status = 'SELECTED' AND r.status IN ('ACCEPTED', 'DONE') AND ad.id IS NOT NULL THEN ad.address_line || ', ' || ad.commune END AS address
       ${jobFrom(artisanId)} AND r.id = ${id}::uuid`.execute(db)).rows[0];
     if (!r) throw notFound('service_request');
     const files = await sql<{ id: string; mime: string; size_bytes: string | number; created_at: Date }>`
@@ -130,10 +136,9 @@ export class ArtisanJobs {
 }
 
 const jobFrom = (artisanId: string) => sql`
-  FROM artisan.request_artisans ra JOIN artisan.service_requests r ON r.id = ra.request_id
+  FROM artisan.request_artisans ra JOIN artisan.service_requests r ON r.id = ra.request_id AND r.handled_by = 'ARTISAN'
   JOIN artisan.specialties s ON s.id = r.specialty_id JOIN sales.customers c ON c.id = r.customer_id
   LEFT JOIN sales.customer_addresses ad ON ad.id = r.address_id
-  LEFT JOIN artisan.quotes q ON q.request_id = r.id AND q.artisan_id = ra.artisan_id
   LEFT JOIN artisan.conversations cv ON cv.request_id = r.id AND cv.artisan_id = ra.artisan_id
   WHERE ra.artisan_id = ${artisanId}::uuid`;
 
@@ -144,13 +149,17 @@ const jobColumns = (userId: string) => sql`
   r.desired_date::text, r.created_at,
   (SELECT count(*)::int FROM core.attachments a WHERE a.owner_type = 'service_request' AND a.owner_id = r.id AND a.mime LIKE 'image/%') AS photos,
   (SELECT count(*)::int FROM core.attachments a WHERE a.owner_type = 'service_request' AND a.owner_id = r.id AND a.mime LIKE 'video/%') AS videos,
-  q.id AS quote_id, q.amount::text AS quote_amount, q.status AS quote_status, cv.id AS conversation_id,
+  CASE WHEN ra.status = 'SELECTED' THEN r.confirmed_at END AS confirmed_at,
+  CASE WHEN ra.status = 'SELECTED' THEN r.artisan_done_at END AS done_declared_at,
+  CASE WHEN ra.status = 'SELECTED' THEN r.closed_reason END AS closed_reason,
+  cv.id AS conversation_id,
   (SELECT count(*)::int FROM artisan.messages m WHERE m.conversation_id = cv.id AND m.sender_user_id <> ${userId}::uuid AND m.read_at IS NULL) AS unread`;
 
 interface JobRow {
   id: string; specialty: string; description: string; request_status: MobileServices.ArtisanJobSummary['requestStatus'];
   invitation_status: MobileServices.InvitationStatus; client_name: string; place: string | null; desired_date: string | null; created_at: Date;
-  photos: number; videos: number; quote_id: string | null; quote_amount: string | null; quote_status: string | null; conversation_id: string | null; unread: number;
+  photos: number; videos: number; confirmed_at: Date | null; done_declared_at: Date | null; closed_reason: MobileServices.ClosedReason | null;
+  conversation_id: string | null; unread: number;
 }
 
 const toJob = (r: JobRow): MobileServices.ArtisanJobSummary => ({
@@ -165,7 +174,9 @@ const toJob = (r: JobRow): MobileServices.ArtisanJobSummary => ({
   desiredDate: r.desired_date,
   photos: r.photos,
   videos: r.videos,
-  myQuote: r.quote_id ? { id: r.quote_id, amount: Money.of(r.quote_amount!).toString(), status: r.quote_status! } : null,
+  confirmedAt: r.confirmed_at ? new Date(r.confirmed_at).toISOString() : null,
+  doneDeclaredAt: r.done_declared_at ? new Date(r.done_declared_at).toISOString() : null,
+  closedReason: r.closed_reason,
   conversationId: r.conversation_id,
   unread: r.unread,
   createdAt: new Date(r.created_at).toISOString(),
@@ -218,7 +229,7 @@ export class RequestChats {
     return this.uow.run(ctx, { reason: 'Message envoyé' }, async (tx) => {
       const userId = requireUserId(tx.ctx);
       const c = await this.mine(tx.db, userId, id);
-      if (!c.open) throw new AppError('BUSINESS_RULE_VIOLATED', 'Discussion fermée : la demande est close ou attribuée à un autre artisan');
+      if (!c.open) throw new AppError('BUSINESS_RULE_VIOLATED', 'Discussion fermée : la demande est terminée ou confiée à un autre artisan');
       const m = (await sql<{ id: string; sent_at: Date }>`
         INSERT INTO artisan.messages (conversation_id, sender_user_id, body) VALUES (${id}::uuid, ${userId}::uuid, ${body}) RETURNING id, sent_at`.execute(tx.db)).rows[0]!;
       await sql`UPDATE artisan.conversations SET updated_at = now() WHERE id = ${id}::uuid`.execute(tx.db);
@@ -251,7 +262,7 @@ const chatColumns = (userId: string) => sql`
   (SELECT m.body FROM artisan.messages m WHERE m.conversation_id = cv.id ORDER BY m.sent_at DESC, m.id DESC LIMIT 1) AS last_message,
   (SELECT max(m.sent_at) FROM artisan.messages m WHERE m.conversation_id = cv.id) AS last_at,
   (SELECT count(*)::int FROM artisan.messages m WHERE m.conversation_id = cv.id AND m.sender_user_id <> ${userId}::uuid AND m.read_at IS NULL) AS unread,
-  (r.status IN ('OPEN', 'QUOTED') AND ra.status <> 'DECLINED') OR (r.status IN ('ACCEPTED', 'SCHEDULED') AND ra.status = 'SELECTED') AS open`;
+  r.handled_by = 'ARTISAN' AND ((r.status = 'OPEN' AND ra.status IN ('INVITED', 'VIEWED', 'ACCEPTED')) OR (r.status = 'ACCEPTED' AND ra.status = 'SELECTED')) AS open`;
 
 interface ChatRow {
   id: string; request_id: string; specialty: string; my_role: 'CLIENT' | 'ARTISAN'; other_name: string;
@@ -271,4 +282,3 @@ const toChat = (c: ChatRow): MobileServices.ConversationSummary => ({
   open: c.open,
 });
 
-const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Africa/Algiers' });

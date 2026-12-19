@@ -1,15 +1,29 @@
 import { z } from 'zod';
-import { IsoDate, IsoDateTime, MoneyString, Uuid } from './common';
+import { IsoDate, IsoDateTime, Uuid } from './common';
 import { ArtisanTier, RequestStatus } from './artisan';
 
 /**
  * Demande d'intervention envoyée par un client depuis l'application (compte
- * obligatoire). Elle arrive dans l'ERP (« Demandes de service ») où l'équipe
- * sollicite les artisans, saisit les devis et fixe le rendez-vous. Les photos et
- * la vidéo sont envoyées après la création, une par une.
+ * obligatoire). Le client choisit qui la traite :
+ *
+ * - BIGPOD : l'équipe la voit dans l'ERP, appelle le client, puis la clôture.
+ * - ARTISAN : le client choisit jusqu'à 3 artisans vérifiés et discute avec
+ *   chacun. Un artisan répond « J'accepte », le client le confirme ; à la fin
+ *   le client clique « C'est fait ». Pas de prix dans l'application : ils
+ *   s'entendent dans la discussion.
+ *
+ * Les photos et la vidéo sont envoyées après la création, une par une.
  */
 
+export const HandledBy = z.enum(['BIGPOD', 'ARTISAN']);
+export type HandledBy = z.infer<typeof HandledBy>;
+
+/** Qui a clôturé la demande (statistiques). */
+export const ClosedReason = z.enum(['CLIENT_CONFIRMED', 'AUTO_AFTER_ARTISAN_DONE', 'NO_CONFIRMATION', 'ERP_CLOSED']);
+export type ClosedReason = z.infer<typeof ClosedReason>;
+
 export const ClientRequestBody = z.strictObject({
+  handledBy: HandledBy.default('BIGPOD').describe('BIGPOD : l’équipe appelle le client. ARTISAN : il choisit ses artisans.'),
   specialtyCode: z.string().trim().min(2).max(40).describe('Code du métier (PLUMBER, ELECTRICIAN…)'),
   description: z.string().trim().min(10, 'Décrivez le besoin en quelques mots (10 caractères au moins)').max(2000),
   addressId: Uuid.describe('Adresse du compte où intervenir'),
@@ -19,6 +33,7 @@ export type ClientRequestBody = z.infer<typeof ClientRequestBody>;
 
 export const ClientRequestIdParam = z.strictObject({ id: Uuid });
 export const ClientRequestFileParam = z.strictObject({ id: Uuid, attachmentId: Uuid });
+export const ClientArtisanParam = z.strictObject({ id: Uuid, artisanId: Uuid });
 
 export const AttachmentKind = z.enum(['PHOTO', 'VIDEO']);
 export type AttachmentKind = z.infer<typeof AttachmentKind>;
@@ -35,6 +50,7 @@ export type ClientRequestAttachment = z.infer<typeof ClientRequestAttachment>;
 export const ClientRequestSummary = z.object({
   id: Uuid,
   number: z.string().describe('Référence courte affichée au client (DI-XXXXXX)'),
+  handledBy: HandledBy,
   specialtyCode: z.string(),
   specialty: z.string(),
   description: z.string(),
@@ -43,29 +59,29 @@ export const ClientRequestSummary = z.object({
   address: z.string().nullable(),
   photos: z.number().int(),
   videos: z.number().int(),
-  quotes: z.number().int(),
-  appointmentAt: IsoDateTime.nullable(),
+  artisanName: z.string().nullable().describe('Artisan confirmé (parcours ARTISAN)'),
+  confirmedAt: IsoDateTime.nullable(),
+  artisanDoneAt: IsoDateTime.nullable().describe('L’artisan a déclaré le travail terminé'),
+  closedAt: IsoDateTime.nullable(),
+  closedReason: ClosedReason.nullable(),
+  changesLeft: z.number().int().describe('« Changer d’artisan » encore possibles'),
+  unread: z.number().int().describe('Messages des artisans pas encore lus'),
   createdAt: IsoDateTime,
 });
 export type ClientRequestSummary = z.infer<typeof ClientRequestSummary>;
 
-/** Statut d'un artisan choisi pour une demande. */
-export const InvitationStatus = z.enum(['INVITED', 'VIEWED', 'QUOTED', 'DECLINED', 'SELECTED', 'NOT_SELECTED']);
+/**
+ * Statut d'un artisan sollicité : INVITED, VIEWED (a ouvert la demande),
+ * ACCEPTED (« J'accepte »), SELECTED (confirmé par le client), DECLINED (« Je ne
+ * peux pas »), NOT_SELECTED (le client en a confirmé un autre), RELEASED
+ * (remplacé après confirmation), NO_RESPONSE (48 h sans réponse). QUOTED :
+ * ancien parcours avec devis.
+ */
+export const InvitationStatus = z.enum(['INVITED', 'VIEWED', 'QUOTED', 'DECLINED', 'SELECTED', 'NOT_SELECTED', 'ACCEPTED', 'RELEASED', 'NO_RESPONSE']);
 export type InvitationStatus = z.infer<typeof InvitationStatus>;
 
 export const ClientRequestDetail = ClientRequestSummary.extend({
   attachments: z.array(ClientRequestAttachment),
-  quoteList: z.array(
-    z.object({
-      id: Uuid,
-      artisanId: Uuid.nullable(),
-      businessName: z.string(),
-      amount: MoneyString,
-      description: z.string().nullable(),
-      validUntil: IsoDate.nullable(),
-      status: z.string(),
-    }),
-  ),
   artisans: z
     .array(
       z.object({
@@ -74,15 +90,14 @@ export const ClientRequestDetail = ClientRequestSummary.extend({
         status: InvitationStatus,
         conversationId: Uuid.nullable(),
         unread: z.number().int().describe('Messages de l’artisan pas encore lus par le client'),
+        chosenAt: IsoDateTime,
       }),
     )
-    .describe('Artisans choisis par le client (ou sollicités par l’équipe)'),
+    .describe('Artisans choisis par le client'),
 });
 export type ClientRequestDetail = z.infer<typeof ClientRequestDetail>;
 
 // ------------------------------------------------- le client choisit l'artisan
-
-export const ClientQuoteParam = z.strictObject({ id: Uuid, quoteId: Uuid });
 
 /** Artisan vérifié du métier demandé, proposé au client. */
 export const ArtisanChoice = z.object({
@@ -93,14 +108,25 @@ export const ArtisanChoice = z.object({
   ratingAvg: z.string(),
   ratingCount: z.number().int(),
   coversArea: z.boolean().describe('Intervient dans la wilaya de l’adresse'),
-  chosen: z.boolean(),
+  chosen: z.boolean().describe('Déjà sollicité pour cette demande (même s’il a refusé)'),
 });
 export type ArtisanChoice = z.infer<typeof ArtisanChoice>;
 
 export const ChooseArtisansBody = z.strictObject({
-  artisanIds: z.array(Uuid).min(1).max(3).describe('Un à trois artisans à qui demander un devis'),
+  artisanIds: z.array(Uuid).min(1).max(3).describe('Un à trois artisans à contacter'),
 });
 export type ChooseArtisansBody = z.infer<typeof ChooseArtisansBody>;
+
+// ------------------------------------------------- suivi par l'équipe (ERP)
+
+/** Suivi d'une demande dans l'ERP : qui la traite, le client à appeler, les artisans contactés. */
+export const ErpRequestFollowUp = ClientRequestSummary.extend({
+  customerName: z.string(),
+  customerPhone: z.string().nullable(),
+  customerEmail: z.string().nullable(),
+  artisans: z.array(z.object({ artisanId: Uuid, businessName: z.string(), status: InvitationStatus, chosenAt: IsoDateTime })),
+});
+export type ErpRequestFollowUp = z.infer<typeof ErpRequestFollowUp>;
 
 // ------------------------------------------------- côté artisan (application)
 
@@ -112,11 +138,13 @@ export const ArtisanJobSummary = z.object({
   requestStatus: RequestStatus,
   invitationStatus: InvitationStatus,
   clientName: z.string().describe('Prénom et initiale du client'),
-  place: z.string().nullable().describe('Commune et wilaya, sans la rue avant acceptation'),
+  place: z.string().nullable().describe('Commune et wilaya, sans la rue avant confirmation'),
   desiredDate: IsoDate.nullable(),
   photos: z.number().int(),
   videos: z.number().int(),
-  myQuote: z.object({ id: Uuid, amount: MoneyString, status: z.string() }).nullable(),
+  confirmedAt: IsoDateTime.nullable().describe('Moment où le client l’a confirmé'),
+  doneDeclaredAt: IsoDateTime.nullable().describe('Il a déclaré le travail terminé'),
+  closedReason: ClosedReason.nullable(),
   conversationId: Uuid.nullable(),
   unread: z.number().int(),
   createdAt: IsoDateTime,
@@ -124,17 +152,10 @@ export const ArtisanJobSummary = z.object({
 export type ArtisanJobSummary = z.infer<typeof ArtisanJobSummary>;
 
 export const ArtisanJobDetail = ArtisanJobSummary.extend({
-  address: z.string().nullable().describe('Adresse complète, une fois le devis accepté'),
+  address: z.string().nullable().describe('Adresse complète, une fois confirmé par le client'),
   attachments: z.array(ClientRequestAttachment),
 });
 export type ArtisanJobDetail = z.infer<typeof ArtisanJobDetail>;
-
-export const ArtisanQuoteBody = z.strictObject({
-  amount: MoneyString.describe('Montant total TTC en DA'),
-  description: z.string().trim().min(3).max(2000).describe('Ce qui est compris dans le prix'),
-  validUntil: IsoDate.optional(),
-});
-export type ArtisanQuoteBody = z.infer<typeof ArtisanQuoteBody>;
 
 // ----------------------------------------------------------- chat client ↔ artisan
 

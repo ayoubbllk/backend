@@ -19,6 +19,7 @@ const SCHEDULES: ReadonlyArray<{ id: string; pattern: string; queue: QueueName }
   { id: 'audit.checkpoint', pattern: '30 3 * * *', queue: 'reporting' },
   { id: 'reporting.route-performance', pattern: '*/15 * * * *', queue: 'reporting' },
   { id: 'reporting.stock-snapshot', pattern: '55 23 * * *', queue: 'reporting' },
+  { id: 'service-requests.deadlines', pattern: '5 * * * *', queue: 'reporting' },
 ];
 
 export function createQueues(connection: Redis): Map<string, Queue> {
@@ -109,6 +110,8 @@ export class QueueProcessors implements OnApplicationBootstrap, OnApplicationShu
         return this.projections.refreshRoutes();
       case 'reporting.stock-snapshot':
         return this.projections.snapshotStock();
+      case 'service-requests.deadlines':
+        return this.maintenance.serviceRequestDeadlines();
       case 'audit.checkpoint':
         return this.maintenance.checkpointAuditChain();
       default:

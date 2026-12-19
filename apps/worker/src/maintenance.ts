@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { newId, systemContext } from '@erp/kernel';
+import { ServiceRequestDeadlines } from '@erp/modules/artisan';
 import { Database } from '@erp/modules/platform';
 import { ExpirePendingOrders } from '@erp/modules/sales';
 import { sql } from 'kysely';
@@ -24,6 +25,7 @@ export class Maintenance {
   constructor(
     private readonly database: Database,
     private readonly expirePendingOrders: ExpirePendingOrders,
+    private readonly requestDeadlines: ServiceRequestDeadlines,
   ) {}
 
   /** Chaque minute : commandes en ligne non confirmées dont la réservation a expiré. */
@@ -35,6 +37,14 @@ export class Maintenance {
       if (cancelled < 50) break;
     }
     if (total > 0) this.logger.log({ msg: 'Commandes expirées annulées, stock libéré', cancelled: total });
+    return total;
+  }
+
+  /** Chaque heure : délais des demandes d'intervention (48 h sans réponse, 7 j après « Travail terminé », 45 j sans nouvelles). */
+  async serviceRequestDeadlines(): Promise<number> {
+    const result = await this.requestDeadlines.run(jobContext('service-requests.deadlines', null));
+    const total = result.noResponse + result.autoDone + result.noConfirmation;
+    if (total > 0) this.logger.log({ msg: 'Délais des demandes d’intervention appliqués', ...result });
     return total;
   }
 

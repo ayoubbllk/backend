@@ -287,6 +287,14 @@ export class ErpRequestFollowUpController {
     return this.requests.erpStale(ctx);
   }
 
+  @Get('service-requests-to-call')
+  @RequirePermission(READ)
+  @RoutePriority('P3')
+  @Doc({ summary: 'Demandes « Équipe BigPod » encore ouvertes : appeler le client', response: z.array(MobileServices.ErpRequestFollowUp) })
+  toCall(@Ctx() ctx: RequestContext): Promise<MobileServices.ErpRequestFollowUp[]> {
+    return this.requests.erpToCall(ctx);
+  }
+
   @Get('service-requests/:id/follow-up')
   @RequirePermission(READ)
   @RoutePriority('P3')

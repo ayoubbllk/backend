@@ -311,6 +311,19 @@ export class ClientServiceRequests {
     });
   }
 
+  /** Demandes « Équipe BigPod » encore ouvertes : le client attend l'appel de l'équipe. */
+  erpToCall(ctx: RequestContext): Promise<MobileServices.ErpRequestFollowUp[]> {
+    return this.uow.read(ctx, async (db) => {
+      const ids = await sql<{ id: string }>`
+        SELECT r.id FROM artisan.service_requests r JOIN sales.customers c ON c.id = r.customer_id AND c.company_id = ${ctx.companyId}::uuid
+        WHERE r.handled_by = 'BIGPOD' AND r.status IN ('OPEN', 'QUOTED', 'ACCEPTED')
+        ORDER BY r.created_at LIMIT 100`.execute(db);
+      const out: MobileServices.ErpRequestFollowUp[] = [];
+      for (const r of ids.rows) out.push(await this.followUp(db, r.id));
+      return out;
+    });
+  }
+
   // ---------------------------------------------------------------------- outils
 
   /** Une action du client sur sa demande (ligne verrouillée), puis la demande à jour. */

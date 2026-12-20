@@ -71,8 +71,8 @@ export class ClientServiceRequests {
         SELECT count(*)::int AS n FROM artisan.service_requests WHERE customer_id = ${customer.id}::uuid AND status IN ('OPEN', 'QUOTED', 'ACCEPTED')`.execute(tx.db);
       if (open.rows[0]!.n >= MAX_OPEN_REQUESTS) throw new AppError('BUSINESS_RULE_VIOLATED', 'Trop de demandes en cours : terminez ou annulez-en une');
       const r = await sql<{ id: string }>`
-        INSERT INTO artisan.service_requests (customer_id, specialty_id, address_id, description, desired_date, handled_by)
-        VALUES (${customer.id}::uuid, ${specialty.id}::uuid, ${body.addressId}::uuid, ${body.description}, ${body.desiredDate ?? null}::date, ${body.handledBy})
+        INSERT INTO artisan.service_requests (customer_id, specialty_id, address_id, description, desired_date, handled_by, contact_phone)
+        VALUES (${customer.id}::uuid, ${specialty.id}::uuid, ${body.addressId}::uuid, ${body.description}, ${body.desiredDate ?? null}::date, ${body.handledBy}, ${body.contactPhone})
         RETURNING id`.execute(tx.db);
       return this.detail(tx.db, customer.id, r.rows[0]!.id);
     });
@@ -409,7 +409,7 @@ export class ClientServiceRequests {
   private async followUp(db: Db, id: string): Promise<MobileServices.ErpRequestFollowUp> {
     const r = (
       await sql<SummaryRow & { customer_name: string; customer_phone: string | null; customer_email: string | null }>`
-        SELECT ${columns}, c.display_name AS customer_name, c.phone AS customer_phone, c.email AS customer_email
+        SELECT ${columns}, c.display_name AS customer_name, coalesce(r.contact_phone, c.phone) AS customer_phone, c.email AS customer_email
         ${from} JOIN sales.customers c ON c.id = r.customer_id WHERE r.id = ${id}::uuid`.execute(db)
     ).rows[0]!;
     const artisans = await this.invitations(db, id);

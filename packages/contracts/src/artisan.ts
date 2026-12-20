@@ -136,6 +136,7 @@ export const RequestSummary = z.object({
   invited: z.number().int(),
   quotes: z.number().int(),
   createdAt: IsoDateTime,
+  customerPhone: z.string().nullable().describe('Numéro saisi dans la demande, sinon celui du compte client'),
 });
 export type RequestSummary = z.infer<typeof RequestSummary>;
 

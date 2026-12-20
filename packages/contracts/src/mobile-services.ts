@@ -28,6 +28,12 @@ export const ClientRequestBody = z.strictObject({
   description: z.string().trim().min(10, 'Décrivez le besoin en quelques mots (10 caractères au moins)').max(2000),
   addressId: Uuid.describe('Adresse du compte où intervenir'),
   desiredDate: IsoDate.optional().describe('Date souhaitée, aujourd’hui ou plus tard'),
+  contactPhone: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s.\-()]/g, ''))
+    .pipe(z.string().regex(/^\+?[0-9]{8,15}$/, 'Numéro de téléphone invalide'))
+    .describe('Numéro où l’équipe ou l’artisan appelle le client (obligatoire)'),
 });
 export type ClientRequestBody = z.infer<typeof ClientRequestBody>;
 

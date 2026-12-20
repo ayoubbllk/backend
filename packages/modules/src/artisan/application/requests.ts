@@ -283,10 +283,12 @@ export class ServiceRequests {
 const summaryColumns = sql`
   r.id, r.customer_id, c.display_name AS customer_name, s.name_fr AS specialty, r.description, r.desired_date::text, ad.wilaya_code, r.status, r.created_at,
   (SELECT count(*)::int FROM artisan.request_artisans ra WHERE ra.request_id = r.id) AS invited,
-  (SELECT count(*)::int FROM artisan.quotes q WHERE q.request_id = r.id) AS quotes`;
+  (SELECT count(*)::int FROM artisan.quotes q WHERE q.request_id = r.id) AS quotes,
+  coalesce(r.contact_phone, c.phone) AS customer_phone`;
 
 interface SummaryRow {
   id: string; customer_id: string; customer_name: string; specialty: string; description: string; desired_date: string | null; wilaya_code: number | null; status: RequestStatus; created_at: Date; invited: number; quotes: number;
+  customer_phone: string | null;
 }
 
 const toSummary = (r: SummaryRow): Artisan.RequestSummary => ({
@@ -301,6 +303,7 @@ const toSummary = (r: SummaryRow): Artisan.RequestSummary => ({
   invited: r.invited,
   quotes: r.quotes,
   createdAt: new Date(r.created_at).toISOString(),
+  customerPhone: r.customer_phone,
 });
 
 const reviewFrom = (ctx: RequestContext) => sql`

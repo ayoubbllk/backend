@@ -165,6 +165,40 @@ export const ArtisanJobDetail = ArtisanJobSummary.extend({
 });
 export type ArtisanJobDetail = z.infer<typeof ArtisanJobDetail>;
 
+// --------------------------------------------- annuaire des artisans (client)
+
+/**
+ * « Choisir un artisan » : tous les artisans vérifiés de l'enseigne, tous
+ * métiers. Le client ouvre un profil et clique « Discuter » : une discussion
+ * directe s'ouvre, sans demande d'intervention.
+ */
+export const ArtisanDirectoryQuery = z.strictObject({
+  specialtyCode: z.string().trim().min(2).max(40).optional().describe('Seulement ce métier (PLUMBER…)'),
+  q: z.string().trim().max(80).optional().describe('Nom de l’artisan'),
+});
+export type ArtisanDirectoryQuery = z.infer<typeof ArtisanDirectoryQuery>;
+
+export const ArtisanIdParam = z.strictObject({ artisanId: Uuid });
+
+export const ArtisanCard = z.object({
+  artisanId: Uuid,
+  businessName: z.string(),
+  bio: z.string().nullable(),
+  tier: ArtisanTier,
+  ratingAvg: z.string(),
+  ratingCount: z.number().int(),
+  trades: z.array(z.string()).describe('Ses métiers'),
+  wilayas: z.array(z.number().int()).describe('Wilayas où il intervient'),
+  conversationId: Uuid.nullable().describe('Discussion directe déjà ouverte avec lui'),
+});
+export type ArtisanCard = z.infer<typeof ArtisanCard>;
+
+export const ArtisanPublicProfile = ArtisanCard.extend({
+  memberSince: IsoDateTime.nullable().describe('Vérifié par BigPod depuis'),
+  areas: z.array(z.object({ wilayaCode: z.number().int(), commune: z.string().nullable() })),
+});
+export type ArtisanPublicProfile = z.infer<typeof ArtisanPublicProfile>;
+
 // ----------------------------------------------------------- chat client ↔ artisan
 
 export const ConversationIdParam = z.strictObject({ id: Uuid });
@@ -183,8 +217,8 @@ export type ChatMessage = z.infer<typeof ChatMessage>;
 
 export const ConversationSummary = z.object({
   id: Uuid,
-  requestId: Uuid,
-  number: z.string(),
+  requestId: Uuid.nullable().describe('Null pour une discussion directe, ouverte depuis le profil de l’artisan'),
+  number: z.string().nullable().describe('Référence de la demande (DI-XXXXXX), null pour une discussion directe'),
   specialty: z.string(),
   otherName: z.string().describe('L’artisan pour le client, le client pour l’artisan'),
   myRole: z.enum(['CLIENT', 'ARTISAN']),

@@ -229,7 +229,7 @@ export class RequestChats {
     return this.uow.run(ctx, { reason: 'Message envoyé' }, async (tx) => {
       const userId = requireUserId(tx.ctx);
       const c = await this.mine(tx.db, userId, id);
-      if (!c.open) throw new AppError('BUSINESS_RULE_VIOLATED', 'Discussion fermée : la demande est terminée ou confiée à un autre artisan');
+      if (!c.open) throw new AppError('BUSINESS_RULE_VIOLATED', c.request_id ? 'Discussion fermée : la demande est terminée ou confiée à un autre artisan' : 'Discussion fermée : cet artisan n’est plus disponible');
       const m = (await sql<{ id: string; sent_at: Date }>`
         INSERT INTO artisan.messages (conversation_id, sender_user_id, body) VALUES (${id}::uuid, ${userId}::uuid, ${body}) RETURNING id, sent_at`.execute(tx.db)).rows[0]!;
       await sql`UPDATE artisan.conversations SET updated_at = now() WHERE id = ${id}::uuid`.execute(tx.db);
@@ -244,17 +244,24 @@ export class RequestChats {
   }
 }
 
-/** Discussions où le compte est le client de la demande ou l'artisan. */
-const chatFrom = (userId: string) => sql`
-  FROM artisan.conversations cv JOIN artisan.service_requests r ON r.id = cv.request_id
-  JOIN artisan.specialties s ON s.id = r.specialty_id JOIN sales.customers c ON c.id = r.customer_id
+/**
+ * Discussions où le compte est le client ou l'artisan : celles d'une demande
+ * (request_id) et les discussions directes ouvertes depuis le profil d'un
+ * artisan (request_id NULL, customer_id renseigné).
+ */
+export const chatFrom = (userId: string) => sql`
+  FROM artisan.conversations cv LEFT JOIN artisan.service_requests r ON r.id = cv.request_id
+  LEFT JOIN artisan.specialties s ON s.id = r.specialty_id
+  JOIN sales.customers c ON c.id = coalesce(r.customer_id, cv.customer_id)
   JOIN artisan.artisan_profiles p ON p.id = cv.artisan_id
-  JOIN artisan.request_artisans ra ON ra.request_id = r.id AND ra.artisan_id = p.id
-  WHERE (p.user_id = ${userId}::uuid
-         OR EXISTS (SELECT 1 FROM sales.customer_users cu WHERE cu.customer_id = r.customer_id AND cu.user_id = ${userId}::uuid AND cu.role IN ('OWNER', 'BUYER')))`;
+  LEFT JOIN artisan.request_artisans ra ON ra.request_id = r.id AND ra.artisan_id = p.id
+  WHERE (cv.request_id IS NULL OR ra.request_id IS NOT NULL)
+    AND (p.user_id = ${userId}::uuid
+         OR EXISTS (SELECT 1 FROM sales.customer_users cu WHERE cu.customer_id = c.id AND cu.user_id = ${userId}::uuid AND cu.role IN ('OWNER', 'BUYER')))`;
 
-const chatColumns = (userId: string) => sql`
-  cv.id, r.id AS request_id, s.name_fr AS specialty,
+export const chatColumns = (userId: string) => sql`
+  cv.id, r.id AS request_id,
+  coalesce(s.name_fr, (SELECT string_agg(sp.name_fr, ', ' ORDER BY sp.name_fr) FROM artisan.artisan_specialties x JOIN artisan.specialties sp ON sp.id = x.specialty_id WHERE x.artisan_id = p.id), 'Artisan') AS specialty,
   CASE WHEN p.user_id = ${userId}::uuid THEN 'ARTISAN' ELSE 'CLIENT' END AS my_role,
   CASE WHEN p.user_id = ${userId}::uuid
        THEN coalesce(nullif(trim(coalesce(c.first_name, '') || ' ' || left(coalesce(c.last_name, ''), 1) || CASE WHEN coalesce(c.last_name, '') <> '' THEN '.' ELSE '' END), ''), c.display_name)
@@ -262,17 +269,18 @@ const chatColumns = (userId: string) => sql`
   (SELECT m.body FROM artisan.messages m WHERE m.conversation_id = cv.id ORDER BY m.sent_at DESC, m.id DESC LIMIT 1) AS last_message,
   (SELECT max(m.sent_at) FROM artisan.messages m WHERE m.conversation_id = cv.id) AS last_at,
   (SELECT count(*)::int FROM artisan.messages m WHERE m.conversation_id = cv.id AND m.sender_user_id <> ${userId}::uuid AND m.read_at IS NULL) AS unread,
-  r.handled_by = 'ARTISAN' AND ((r.status = 'OPEN' AND ra.status IN ('INVITED', 'VIEWED', 'ACCEPTED')) OR (r.status = 'ACCEPTED' AND ra.status = 'SELECTED')) AS open`;
+  CASE WHEN cv.request_id IS NULL THEN p.status = 'VERIFIED'
+       ELSE r.handled_by = 'ARTISAN' AND ((r.status = 'OPEN' AND ra.status IN ('INVITED', 'VIEWED', 'ACCEPTED')) OR (r.status = 'ACCEPTED' AND ra.status = 'SELECTED')) END AS open`;
 
-interface ChatRow {
-  id: string; request_id: string; specialty: string; my_role: 'CLIENT' | 'ARTISAN'; other_name: string;
+export interface ChatRow {
+  id: string; request_id: string | null; specialty: string; my_role: 'CLIENT' | 'ARTISAN'; other_name: string;
   last_message: string | null; last_at: Date | null; unread: number; open: boolean;
 }
 
-const toChat = (c: ChatRow): MobileServices.ConversationSummary => ({
+export const toChat = (c: ChatRow): MobileServices.ConversationSummary => ({
   id: c.id,
   requestId: c.request_id,
-  number: numberOf(c.request_id),
+  number: c.request_id ? numberOf(c.request_id) : null,
   specialty: c.specialty,
   otherName: c.other_name,
   myRole: c.my_role,

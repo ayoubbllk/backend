@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { ApiSurface, Ctx, Doc, IdempotencyKey, RateLimit, RequirePermission, RoutePriority, ZBody, ZParams, ZQuery } from '../../platform';
 import { ArtisanJobs, RequestChats } from '../application/artisan-jobs';
 import { ClientServiceRequests, REQUEST_FILE_MIME_TYPES } from '../application/client-requests';
+import { ArtisanDirectory } from '../application/artisan-directory';
 
 /**
  * Demandes d'intervention du client dans l'application (compte obligatoire).
@@ -203,6 +204,42 @@ export class ArtisanJobsController {
   async file(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestFileParam) p: { id: string; attachmentId: string }, @Res() reply: FastifyReply): Promise<void> {
     const { mime, content } = await this.jobs.file(ctx, p.id, p.attachmentId);
     await reply.header('content-type', mime).header('cache-control', 'private, no-store').header('content-disposition', 'inline').send(content);
+  }
+}
+
+/**
+ * « Choisir un artisan » : tous les artisans vérifiés (tous métiers), leur
+ * profil, et la discussion directe avec celui que le client choisit.
+ */
+@ApiSurface('WEB')
+@Controller('shop/v1/mobile/artisans')
+export class ArtisanDirectoryController {
+  constructor(private readonly directory: ArtisanDirectory) {}
+
+  @Get()
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Artisans vérifiés que le client peut contacter', response: z.array(MobileServices.ArtisanCard) })
+  list(@Ctx() ctx: RequestContext, @ZQuery(MobileServices.ArtisanDirectoryQuery) q: MobileServices.ArtisanDirectoryQuery): Promise<MobileServices.ArtisanCard[]> {
+    return this.directory.list(ctx, q);
+  }
+
+  @Get(':artisanId')
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Profil d’un artisan vérifié', response: MobileServices.ArtisanPublicProfile })
+  profile(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ArtisanIdParam) p: { artisanId: string }): Promise<MobileServices.ArtisanPublicProfile> {
+    return this.directory.profile(ctx, p.artisanId);
+  }
+
+  @Post(':artisanId/conversation')
+  @HttpCode(200)
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @RateLimit({ points: 20, windowSeconds: 60, by: 'user' })
+  @Doc({ summary: 'Discuter avec cet artisan (ouvre ou retrouve la discussion directe)', response: MobileServices.ConversationSummary })
+  open(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ArtisanIdParam) p: { artisanId: string }): Promise<MobileServices.ConversationSummary> {
+    return this.directory.openConversation(ctx, p.artisanId);
   }
 }
 

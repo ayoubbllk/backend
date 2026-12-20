@@ -5,12 +5,13 @@ import { ArtisanApplications } from './application/artisan-applications';
 import { ArtisanDocuments } from './application/artisan-documents';
 import { ArtisanJobs, RequestChats } from './application/artisan-jobs';
 import { ClientServiceRequests } from './application/client-requests';
+import { ArtisanDirectory } from './application/artisan-directory';
 import { Artisans } from './application/artisans';
 import { ServiceRequests } from './application/requests';
 import { ShopArtisanController } from './interface/artisan-application.controller';
 import { ErpArtisanDocumentsController, ShopArtisanDocumentsController } from './interface/artisan-documents.controller';
 import { ArtisanController } from './interface/artisan.controller';
-import { ArtisanJobsController, ClientRequestsController, ErpRequestAttachmentsController, ErpRequestFollowUpController, RequestChatsController } from './interface/client-requests.controller';
+import { ArtisanDirectoryController, ArtisanJobsController, ClientRequestsController, ErpRequestAttachmentsController, ErpRequestFollowUpController, RequestChatsController } from './interface/client-requests.controller';
 
 /**
  * Artisans : profils et vérification (accès au tarif artisan), zones, paliers,
@@ -19,8 +20,8 @@ import { ArtisanJobsController, ClientRequestsController, ErpRequestAttachmentsC
  */
 @Module({
   imports: [SalesModule],
-  controllers: [ArtisanController, ShopArtisanController, ShopArtisanDocumentsController, ErpArtisanDocumentsController, ClientRequestsController, ErpRequestAttachmentsController, ArtisanJobsController, RequestChatsController, ErpRequestFollowUpController],
-  providers: [Artisans, ServiceRequests, ArtisanApplications, ArtisanDocuments, ClientServiceRequests, ArtisanJobs, RequestChats, { provide: ARTISAN_ACCOUNTS, useExisting: ArtisanApplications }],
+  controllers: [ArtisanController, ShopArtisanController, ShopArtisanDocumentsController, ErpArtisanDocumentsController, ClientRequestsController, ErpRequestAttachmentsController, ArtisanJobsController, RequestChatsController, ErpRequestFollowUpController, ArtisanDirectoryController],
+  providers: [Artisans, ServiceRequests, ArtisanApplications, ArtisanDocuments, ClientServiceRequests, ArtisanJobs, RequestChats, ArtisanDirectory, { provide: ARTISAN_ACCOUNTS, useExisting: ArtisanApplications }],
   exports: [ARTISAN_ACCOUNTS],
 })
 export class ArtisanModule {}

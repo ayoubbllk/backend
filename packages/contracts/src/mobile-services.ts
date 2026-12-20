@@ -105,7 +105,7 @@ export type ClientRequestDetail = z.infer<typeof ClientRequestDetail>;
 
 // ------------------------------------------------- le client choisit l'artisan
 
-/** Artisan vérifié du métier demandé, proposé au client. */
+/** Artisan vérifié proposé au client (tous ceux de l'enseigne : il choisit qui il veut). */
 export const ArtisanChoice = z.object({
   artisanId: Uuid,
   businessName: z.string(),
@@ -115,6 +115,8 @@ export const ArtisanChoice = z.object({
   ratingCount: z.number().int(),
   coversArea: z.boolean().describe('Intervient dans la wilaya de l’adresse'),
   chosen: z.boolean().describe('Déjà sollicité pour cette demande (même s’il a refusé)'),
+  doesTrade: z.boolean().describe('Fait le métier demandé (affiché en premier)'),
+  trades: z.array(z.string()).describe('Ses métiers'),
 });
 export type ArtisanChoice = z.infer<typeof ArtisanChoice>;
 

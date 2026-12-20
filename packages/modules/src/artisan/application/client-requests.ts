@@ -104,19 +104,23 @@ export class ClientServiceRequests {
     });
   }
 
-  /** Artisans vérifiés du métier, de la même enseigne ; ceux de la wilaya d'abord. */
+  /**
+   * Tous les artisans vérifiés de l'enseigne : le client choisit qui il veut.
+   * Ceux du métier demandé d'abord, puis ceux de la wilaya.
+   */
   artisanChoices(ctx: RequestContext, id: string): Promise<MobileServices.ArtisanChoice[]> {
     return this.uow.run(ctx, {}, async (tx) => {
       const customer = await this.sales.customerOfUser(tx, requireUserId(tx.ctx));
       const r = await this.owned(tx.db, customer.id, id);
-      const rows = await sql<{ id: string; business_name: string; bio: string | null; tier: 'STANDARD' | 'PREMIUM'; rating_avg: string; rating_count: number; covers: boolean; chosen: boolean }>`
+      const rows = await sql<{ id: string; business_name: string; bio: string | null; tier: 'STANDARD' | 'PREMIUM'; rating_avg: string; rating_count: number; covers: boolean; chosen: boolean; does_trade: boolean; trades: string[] }>`
         SELECT p.id, p.business_name, p.bio, p.tier, p.rating_avg::text AS rating_avg, p.rating_count,
+               EXISTS (SELECT 1 FROM artisan.artisan_specialties x WHERE x.artisan_id = p.id AND x.specialty_id = ${r.specialty_id}::uuid) AS does_trade,
+               coalesce((SELECT array_agg(s.name_fr ORDER BY s.name_fr) FROM artisan.artisan_specialties x JOIN artisan.specialties s ON s.id = x.specialty_id WHERE x.artisan_id = p.id), '{}') AS trades,
                EXISTS (SELECT 1 FROM artisan.service_areas a WHERE a.artisan_id = p.id AND a.wilaya_code = ${r.wilaya_code}) AS covers,
                EXISTS (SELECT 1 FROM artisan.request_artisans ra WHERE ra.request_id = ${id}::uuid AND ra.artisan_id = p.id) AS chosen
         FROM artisan.artisan_profiles p JOIN sales.customers pc ON pc.id = p.customer_id AND pc.company_id = ${r.company_id}::uuid
         WHERE p.status = 'VERIFIED' AND p.customer_id <> ${customer.id}::uuid
-          AND EXISTS (SELECT 1 FROM artisan.artisan_specialties x WHERE x.artisan_id = p.id AND x.specialty_id = ${r.specialty_id}::uuid)
-        ORDER BY covers DESC, (p.tier = 'PREMIUM') DESC, p.rating_avg DESC, p.business_name LIMIT 50`.execute(tx.db);
+        ORDER BY does_trade DESC, covers DESC, (p.tier = 'PREMIUM') DESC, p.rating_avg DESC, p.business_name LIMIT 50`.execute(tx.db);
       return rows.rows.map((a) => ({
         artisanId: a.id,
         businessName: a.business_name,
@@ -126,6 +130,8 @@ export class ClientServiceRequests {
         ratingCount: a.rating_count,
         coversArea: a.covers,
         chosen: a.chosen,
+        doesTrade: a.does_trade,
+        trades: a.trades,
       }));
     });
   }
@@ -138,9 +144,8 @@ export class ClientServiceRequests {
       const wanted = [...new Set(artisanIds)];
       const ok = await sql<{ id: string }>`
         SELECT p.id FROM artisan.artisan_profiles p JOIN sales.customers pc ON pc.id = p.customer_id AND pc.company_id = ${r.company_id}::uuid
-        WHERE p.id = ANY(${wanted}::uuid[]) AND p.status = 'VERIFIED' AND p.customer_id <> ${customerId}::uuid
-          AND EXISTS (SELECT 1 FROM artisan.artisan_specialties x WHERE x.artisan_id = p.id AND x.specialty_id = ${r.specialty_id}::uuid)`.execute(db);
-      if (ok.rows.length !== wanted.length) throw new AppError('BUSINESS_RULE_VIOLATED', 'Choisissez des artisans vérifiés du métier demandé');
+        WHERE p.id = ANY(${wanted}::uuid[]) AND p.status = 'VERIFIED' AND p.customer_id <> ${customerId}::uuid`.execute(db);
+      if (ok.rows.length !== wanted.length) throw new AppError('BUSINESS_RULE_VIOLATED', 'Choisissez des artisans vérifiés');
       const existing = await sql<{ artisan_id: string; status: string }>`
         SELECT artisan_id, status FROM artisan.request_artisans WHERE request_id = ${id}::uuid`.execute(db);
       const known = new Map(existing.rows.map((e) => [e.artisan_id, e.status]));

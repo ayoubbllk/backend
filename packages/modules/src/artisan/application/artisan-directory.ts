@@ -4,14 +4,12 @@ import { AppError, type RequestContext, requireUserId } from '@erp/kernel';
 import { sql } from 'kysely';
 import { notFound, type TxContext, UnitOfWork } from '../../platform';
 import { SalesApi } from '../../sales';
-import { type ChatRow, chatColumns, chatFrom, toChat } from './artisan-jobs';
-
 
 /**
  * « Choisir un artisan » dans l'application : le client voit tous les artisans
- * vérifiés de son enseigne (tous métiers), ouvre un profil et discute avec
- * l'artisan de son choix. La discussion directe n'a pas de demande : client et
- * artisan s'entendent dans les messages.
+ * vérifiés de son enseigne (tous métiers) et ouvre un profil. Il lui envoie
+ * ensuite une demande (ClientServiceRequests.create avec artisanId) : la
+ * discussion s'ouvre quand l'artisan accepte.
  */
 @Injectable()
 export class ArtisanDirectory {
@@ -24,7 +22,7 @@ export class ArtisanDirectory {
     return this.uow.run(ctx, {}, async (tx) => {
       const me = await this.me(tx);
       const rows = await sql<CardRow>`
-        SELECT ${cardColumns(me.id)} ${cardFrom(me)}
+        SELECT ${cardColumns} ${cardFrom(me)}
           ${query.specialtyCode ? sql`AND EXISTS (SELECT 1 FROM artisan.artisan_specialties x JOIN artisan.specialties s ON s.id = x.specialty_id WHERE x.artisan_id = p.id AND s.code = ${query.specialtyCode})` : sql``}
           ${query.q ? sql`AND p.business_name ILIKE ${`%${query.q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`}` : sql``}
         ORDER BY (p.tier = 'PREMIUM') DESC, p.rating_avg DESC, p.rating_count DESC, p.business_name LIMIT 200`.execute(tx.db);
@@ -36,7 +34,7 @@ export class ArtisanDirectory {
     return this.uow.run(ctx, {}, async (tx) => {
       const me = await this.me(tx);
       const r = (await sql<CardRow & { verified_at: Date | null }>`
-        SELECT ${cardColumns(me.id)}, p.verified_at ${cardFrom(me)} AND p.id = ${artisanId}::uuid`.execute(tx.db)).rows[0];
+        SELECT ${cardColumns}, p.verified_at ${cardFrom(me)} AND p.id = ${artisanId}::uuid`.execute(tx.db)).rows[0];
       if (!r) throw notFound('artisan');
       const areas = await sql<{ wilaya_code: number; commune: string | null }>`
         SELECT wilaya_code, commune FROM artisan.service_areas WHERE artisan_id = ${artisanId}::uuid ORDER BY wilaya_code, commune NULLS FIRST`.execute(tx.db);
@@ -45,24 +43,6 @@ export class ArtisanDirectory {
         memberSince: r.verified_at ? new Date(r.verified_at).toISOString() : null,
         areas: areas.rows.map((a) => ({ wilayaCode: a.wilaya_code, commune: a.commune })),
       };
-    });
-  }
-
-  /** Ouvre (ou retrouve) la discussion directe avec cet artisan. */
-  openConversation(ctx: RequestContext, artisanId: string): Promise<MobileServices.ConversationSummary> {
-    return this.uow.run(ctx, { reason: 'Discussion ouverte avec un artisan' }, async (tx) => {
-      const me = await this.me(tx);
-      const ok = (await sql<{ id: string }>`SELECT p.id ${cardFrom(me)} AND p.id = ${artisanId}::uuid`.execute(tx.db)).rows[0];
-      if (!ok) throw notFound('artisan');
-      await sql`
-        INSERT INTO artisan.conversations (customer_id, artisan_id) VALUES (${me.id}::uuid, ${artisanId}::uuid)
-        ON CONFLICT (customer_id, artisan_id) WHERE request_id IS NULL DO NOTHING`.execute(tx.db);
-      const userId = requireUserId(tx.ctx);
-      const c = (await sql<ChatRow>`
-        SELECT ${chatColumns(userId)} ${chatFrom(userId)}
-          AND cv.request_id IS NULL AND cv.customer_id = ${me.id}::uuid AND cv.artisan_id = ${artisanId}::uuid`.execute(tx.db)).rows[0];
-      if (!c) throw notFound('conversation');
-      return toChat(c);
     });
   }
 
@@ -79,15 +59,15 @@ const cardFrom = (me: { id: string; companyId: string }) => sql`
   FROM artisan.artisan_profiles p JOIN sales.customers pc ON pc.id = p.customer_id AND pc.company_id = ${me.companyId}::uuid
   WHERE p.status = 'VERIFIED' AND p.customer_id <> ${me.id}::uuid`;
 
-const cardColumns = (customerId: string) => sql`
+const cardColumns = sql`
   p.id, p.business_name, p.bio, p.tier, p.rating_avg::text AS rating_avg, p.rating_count,
   coalesce((SELECT array_agg(s.name_fr ORDER BY s.name_fr) FROM artisan.artisan_specialties x JOIN artisan.specialties s ON s.id = x.specialty_id WHERE x.artisan_id = p.id), '{}') AS trades,
-  coalesce((SELECT array_agg(DISTINCT a.wilaya_code ORDER BY a.wilaya_code) FROM artisan.service_areas a WHERE a.artisan_id = p.id), '{}') AS wilayas,
-  (SELECT cv.id FROM artisan.conversations cv WHERE cv.request_id IS NULL AND cv.customer_id = ${customerId}::uuid AND cv.artisan_id = p.id) AS conversation_id`;
+  coalesce((SELECT array_agg(s.code ORDER BY s.name_fr) FROM artisan.artisan_specialties x JOIN artisan.specialties s ON s.id = x.specialty_id WHERE x.artisan_id = p.id), '{}') AS trade_codes,
+  coalesce((SELECT array_agg(DISTINCT a.wilaya_code ORDER BY a.wilaya_code) FROM artisan.service_areas a WHERE a.artisan_id = p.id), '{}') AS wilayas`;
 
 interface CardRow {
   id: string; business_name: string; bio: string | null; tier: 'STANDARD' | 'PREMIUM'; rating_avg: string; rating_count: number;
-  trades: string[]; wilayas: number[]; conversation_id: string | null;
+  trades: string[]; trade_codes: string[]; wilayas: number[];
 }
 
 const toCard = (r: CardRow): MobileServices.ArtisanCard => ({
@@ -98,6 +78,6 @@ const toCard = (r: CardRow): MobileServices.ArtisanCard => ({
   ratingAvg: Number(r.rating_avg).toFixed(1),
   ratingCount: r.rating_count,
   trades: r.trades,
+  tradeCodes: r.trade_codes,
   wilayas: r.wilayas.map(Number),
-  conversationId: r.conversation_id,
 });

@@ -231,16 +231,6 @@ export class ArtisanDirectoryController {
   profile(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ArtisanIdParam) p: { artisanId: string }): Promise<MobileServices.ArtisanPublicProfile> {
     return this.directory.profile(ctx, p.artisanId);
   }
-
-  @Post(':artisanId/conversation')
-  @HttpCode(200)
-  @RequirePermission('shop.account')
-  @RoutePriority('P2')
-  @RateLimit({ points: 20, windowSeconds: 60, by: 'user' })
-  @Doc({ summary: 'Discuter avec cet artisan (ouvre ou retrouve la discussion directe)', response: MobileServices.ConversationSummary })
-  open(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ArtisanIdParam) p: { artisanId: string }): Promise<MobileServices.ConversationSummary> {
-    return this.directory.openConversation(ctx, p.artisanId);
-  }
 }
 
 /** Discussions client ↔ artisan (une par demande et par artisan choisi). */

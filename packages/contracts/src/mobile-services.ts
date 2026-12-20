@@ -34,6 +34,7 @@ export const ClientRequestBody = z.strictObject({
     .transform((v) => v.replace(/[\s.\-()]/g, ''))
     .pipe(z.string().regex(/^\+?[0-9]{8,15}$/, 'Numéro de téléphone invalide'))
     .describe('Numéro où l’équipe ou l’artisan appelle le client (obligatoire)'),
+  artisanId: Uuid.optional().describe('« Choisir un artisan » : la demande part directement à cet artisan (ARTISAN seulement)'),
 });
 export type ClientRequestBody = z.infer<typeof ClientRequestBody>;
 
@@ -188,8 +189,8 @@ export const ArtisanCard = z.object({
   ratingAvg: z.string(),
   ratingCount: z.number().int(),
   trades: z.array(z.string()).describe('Ses métiers'),
-  wilayas: z.array(z.number().int()).describe('Wilayas où il intervient'),
-  conversationId: Uuid.nullable().describe('Discussion directe déjà ouverte avec lui'),
+  tradeCodes: z.array(z.string()).describe('Codes de ses métiers, dans le même ordre'),
+  wilayas: z.array(z.number().int()).describe('Wilayas où il intervient (choisies à son inscription artisan)'),
 });
 export type ArtisanCard = z.infer<typeof ArtisanCard>;
 

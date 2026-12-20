@@ -74,7 +74,19 @@ export class ClientServiceRequests {
         INSERT INTO artisan.service_requests (customer_id, specialty_id, address_id, description, desired_date, handled_by, contact_phone)
         VALUES (${customer.id}::uuid, ${specialty.id}::uuid, ${body.addressId}::uuid, ${body.description}, ${body.desiredDate ?? null}::date, ${body.handledBy}, ${body.contactPhone})
         RETURNING id`.execute(tx.db);
-      return this.detail(tx.db, customer.id, r.rows[0]!.id);
+      const id = r.rows[0]!.id;
+      if (body.artisanId) {
+        // « Choisir un artisan » : la demande part à cet artisan ; la discussion s'ouvre quand il accepte.
+        if (body.handledBy !== 'ARTISAN') throw new AppError('BUSINESS_RULE_VIOLATED', 'Un artisan choisi suppose une demande « artisan »', { field: 'artisanId' });
+        const ok = await sql<{ id: string }>`
+          SELECT p.id FROM artisan.artisan_profiles p
+          JOIN sales.customers pc ON pc.id = p.customer_id AND pc.company_id = (SELECT company_id FROM sales.customers WHERE id = ${customer.id}::uuid)
+          WHERE p.id = ${body.artisanId}::uuid AND p.status = 'VERIFIED' AND p.customer_id <> ${customer.id}::uuid`.execute(tx.db);
+        if (!ok.rows[0]) throw new AppError('BUSINESS_RULE_VIOLATED', 'Choisissez un artisan vérifié', { field: 'artisanId' });
+        await sql`INSERT INTO artisan.request_artisans (request_id, artisan_id) VALUES (${id}::uuid, ${body.artisanId}::uuid)`.execute(tx.db);
+        await sql`INSERT INTO artisan.conversations (request_id, artisan_id) VALUES (${id}::uuid, ${body.artisanId}::uuid) ON CONFLICT DO NOTHING`.execute(tx.db);
+      }
+      return this.detail(tx.db, customer.id, id);
     });
   }
 

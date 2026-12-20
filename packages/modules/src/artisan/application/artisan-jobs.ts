@@ -54,6 +54,14 @@ export class ArtisanJobs {
       if (r.status !== 'OPEN') throw new AppError('INVALID_TRANSITION', 'Le client a déjà confirmé un artisan ou la demande est close', { status: r.status });
       if (r.invitation !== 'INVITED' && r.invitation !== 'VIEWED') throw new AppError('INVALID_TRANSITION', 'Réponse déjà donnée', { status: r.invitation });
       await sql`UPDATE artisan.request_artisans SET status = 'ACCEPTED' WHERE request_id = ${id}::uuid AND artisan_id = ${artisanId}::uuid`.execute(db);
+      // Seul artisan en lice (« Choisir un artisan ») : il est retenu d'office, la discussion s'ouvre.
+      const others = await sql<{ n: number }>`
+        SELECT count(*)::int AS n FROM artisan.request_artisans
+        WHERE request_id = ${id}::uuid AND artisan_id <> ${artisanId}::uuid AND status IN ('INVITED', 'VIEWED', 'ACCEPTED')`.execute(db);
+      if (others.rows[0]!.n === 0) {
+        await sql`UPDATE artisan.request_artisans SET status = 'SELECTED' WHERE request_id = ${id}::uuid AND artisan_id = ${artisanId}::uuid`.execute(db);
+        await sql`UPDATE artisan.service_requests SET status = 'ACCEPTED', confirmed_at = now(), artisan_done_at = NULL WHERE id = ${id}::uuid`.execute(db);
+      }
     });
   }
 
@@ -255,7 +263,7 @@ export const chatFrom = (userId: string) => sql`
   JOIN sales.customers c ON c.id = coalesce(r.customer_id, cv.customer_id)
   JOIN artisan.artisan_profiles p ON p.id = cv.artisan_id
   LEFT JOIN artisan.request_artisans ra ON ra.request_id = r.id AND ra.artisan_id = p.id
-  WHERE (cv.request_id IS NULL OR ra.request_id IS NOT NULL)
+  WHERE ra.request_id IS NOT NULL AND ra.status NOT IN ('INVITED', 'VIEWED') -- la discussion s'ouvre quand l'artisan accepte
     AND (p.user_id = ${userId}::uuid
          OR EXISTS (SELECT 1 FROM sales.customer_users cu WHERE cu.customer_id = c.id AND cu.user_id = ${userId}::uuid AND cu.role IN ('OWNER', 'BUYER')))`;
 
@@ -270,7 +278,7 @@ export const chatColumns = (userId: string) => sql`
   (SELECT max(m.sent_at) FROM artisan.messages m WHERE m.conversation_id = cv.id) AS last_at,
   (SELECT count(*)::int FROM artisan.messages m WHERE m.conversation_id = cv.id AND m.sender_user_id <> ${userId}::uuid AND m.read_at IS NULL) AS unread,
   CASE WHEN cv.request_id IS NULL THEN p.status = 'VERIFIED'
-       ELSE r.handled_by = 'ARTISAN' AND ((r.status = 'OPEN' AND ra.status IN ('INVITED', 'VIEWED', 'ACCEPTED')) OR (r.status = 'ACCEPTED' AND ra.status = 'SELECTED')) END AS open`;
+       ELSE r.handled_by = 'ARTISAN' AND ((r.status = 'OPEN' AND ra.status = 'ACCEPTED') OR (r.status = 'ACCEPTED' AND ra.status = 'SELECTED')) END AS open`;
 
 export interface ChatRow {
   id: string; request_id: string | null; specialty: string; my_role: 'CLIENT' | 'ARTISAN'; other_name: string;

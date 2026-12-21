@@ -70,15 +70,16 @@ export class ShopPasswordReset {
     });
 
     // Après le COMMIT : jamais de code envoyé pour une transaction annulée.
+    // Sans attendre le serveur SMTP (parfois lent) : la réponse part tout de suite.
     if (sent) {
-      await this.mailer.send({
+      void this.mailer.send({
         to: cmd.email,
         locale: sent.locale,
         kind: 'CODE',
         purpose: PURPOSE,
         code: sent.code,
         expiresInMinutes: CODE_TTL_SECONDS / 60,
-      });
+      }).catch(() => undefined);
     }
     return { status: 'CODE_SENT', expiresIn: CODE_TTL_SECONDS };
   }

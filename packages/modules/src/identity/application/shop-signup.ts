@@ -98,7 +98,9 @@ export class ShopSignup {
       return { kind: 'CODE', code, locale: cmd.locale };
     });
 
-    await this.deliver(cmd.email, delivery);
+    // Sans attendre le serveur SMTP (parfois lent) : l'écran du code s'ouvre tout de suite,
+    // l'échec d'envoi est déjà journalisé par le mailer (l'utilisateur peut redemander un code).
+    void this.deliver(cmd.email, delivery).catch(() => undefined);
     return { status: 'CODE_SENT', expiresIn: CODE_TTL_SECONDS };
   }
 
@@ -129,7 +131,9 @@ export class ShopSignup {
       return { kind: 'CODE', code, locale: user.locale as Locale };
     });
 
-    await this.deliver(email, delivery);
+    // Sans attendre le serveur SMTP (parfois lent) : l'écran du code s'ouvre tout de suite,
+    // l'échec d'envoi est déjà journalisé par le mailer (l'utilisateur peut redemander un code).
+    void this.deliver(email, delivery).catch(() => undefined);
     return { status: 'CODE_SENT', expiresIn: CODE_TTL_SECONDS };
   }
 

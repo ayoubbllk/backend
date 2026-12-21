@@ -18,6 +18,7 @@ interface ProfileRow {
   review_note: string | null;
   submitted_at: Date;
   verified_at: Date | null;
+  other_trade: string | null;
 }
 
 const PROFILE_COLUMNS = [
@@ -30,6 +31,7 @@ const PROFILE_COLUMNS = [
   'p.review_note',
   'p.submitted_at',
   'p.verified_at',
+  sql<string | null>`p.other_trade`.as('other_trade'),
 ] as const;
 
 /**
@@ -69,7 +71,10 @@ export class ArtisanApplications implements ArtisanAccounts {
       const customerId = await this.customers.ownedCustomerId(tx, userId);
       if (!customerId) throw new AppError('BUSINESS_RULE_VIOLATED', 'Aucune fiche client pour ce compte');
 
-      const specialties = await tx.db
+      // « Autre » seul : aucun métier de la liste.
+      const specialties = body.specialtyCodes.length === 0
+        ? []
+        : await tx.db
         .selectFrom('artisan.specialties')
         .select(['id', 'code'])
         .where('code', 'in', body.specialtyCodes)
@@ -120,10 +125,13 @@ export class ArtisanApplications implements ArtisanAccounts {
           .execute();
       }
 
+      if (specialties.length > 0) {
       await tx.db
         .insertInto('artisan.artisan_specialties')
         .values(specialties.map((s) => ({ artisan_id: profileId, specialty_id: s.id })))
         .execute();
+      }
+      await sql`UPDATE artisan.artisan_profiles SET other_trade = ${body.otherTrade ?? null} WHERE id = ${profileId}::uuid`.execute(tx.db);
       await tx.db
         .insertInto('artisan.service_areas')
         .values(body.areas.map((a) => ({ artisan_id: profileId, wilaya_code: a.wilayaCode, commune: a.commune ?? null })))
@@ -182,6 +190,7 @@ export class ArtisanApplications implements ArtisanAccounts {
       businessName: p.business_name,
       bio: p.bio,
       specialtyCodes: specialties.filter((s) => s.artisan_id === p.id).map((s) => s.code),
+      otherTrade: p.other_trade,
       areas: areas
         .filter((a) => a.artisan_id === p.id)
         .map((a) => (a.commune ? { wilayaCode: a.wilaya_code, commune: a.commune } : { wilayaCode: a.wilaya_code })),

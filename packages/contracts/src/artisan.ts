@@ -52,6 +52,7 @@ export const ArtisanDetail = ArtisanSummary.extend({
   createdByName: z.string().nullable(),
   verifiedByName: z.string().nullable(),
   specialtyList: z.array(Specialty),
+  otherTrade: z.string().nullable().describe('« Autre » : métier écrit par l’artisan, absent de la liste'),
   areas: z.array(ServiceArea),
   documents: z.array(z.object({ id: Uuid, type: z.string(), status: z.string(), createdAt: IsoDateTime })),
   priceList: z.object({ id: Uuid, code: z.string(), name: z.string() }).nullable(),
@@ -247,15 +248,15 @@ export const ApplicationBody = z.strictObject({
   bio: z.string().trim().max(1000).optional(),
   specialtyCodes: z
     .array(z.string().regex(/^[A-Z][A-Z0-9_]{1,49}$/))
-    .min(1)
-    .max(5)
+    .max(30)
     .refine((codes) => new Set(codes).size === codes.length, 'Métier en double'),
+  otherTrade: z.string().trim().min(2).max(80).optional().describe('« Autre » : métier absent de la liste, écrit par l’artisan'),
   areas: z
     .array(ApplicationArea)
     .min(1)
-    .max(10)
+    .max(60)
     .refine((a) => new Set(a.map((x) => `${x.wilayaCode}|${x.commune ?? ''}`)).size === a.length, 'Zone en double'),
-});
+}).refine((b) => b.specialtyCodes.length > 0 || !!b.otherTrade, { message: 'Choisissez au moins un métier', path: ['specialtyCodes'] });
 export type ApplicationBody = z.infer<typeof ApplicationBody>;
 
 export const ApplicationStatus = z.enum(['PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED']);
@@ -268,6 +269,7 @@ export const Application = z.object({
   businessName: z.string(),
   bio: z.string().nullable(),
   specialtyCodes: z.array(z.string()),
+  otherTrade: z.string().nullable(),
   areas: z.array(ApplicationArea),
   reviewNote: z.string().nullable().describe('Motif du refus ou de la suspension'),
   submittedAt: IsoDateTime,

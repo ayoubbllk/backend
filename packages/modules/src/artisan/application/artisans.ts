@@ -319,6 +319,7 @@ export class Artisans {
     if (!r) throw notFound('artisan');
     const specialties = await sql<{ id: string; code: string; name_fr: string; name_ar: string }>`
       SELECT s.id, s.code, s.name_fr, s.name_ar FROM artisan.artisan_specialties x JOIN artisan.specialties s ON s.id = x.specialty_id WHERE x.artisan_id = ${id}::uuid ORDER BY s.name_fr`.execute(db);
+    const otherTrade = (await sql<{ other_trade: string | null }>`SELECT other_trade FROM artisan.artisan_profiles WHERE id = ${id}::uuid`.execute(db)).rows[0]?.other_trade ?? null;
     const areas = await sql<{ id: string; wilaya_code: number; commune: string | null; radius_km: number | null }>`
       SELECT id, wilaya_code, commune, radius_km FROM artisan.service_areas WHERE artisan_id = ${id}::uuid ORDER BY wilaya_code, commune NULLS FIRST`.execute(db);
     const documents = await sql<{ id: string; type: string; status: string; created_at: Date }>`
@@ -349,6 +350,7 @@ export class Artisans {
       createdByName: r.created_name,
       verifiedByName: r.verified_name,
       specialtyList: specialties.rows.map((s) => ({ id: s.id, code: s.code, nameFr: s.name_fr, nameAr: s.name_ar })),
+      otherTrade,
       areas: areas.rows.map((a) => ({ id: a.id, wilayaCode: a.wilaya_code, commune: a.commune, radiusKm: a.radius_km })),
       documents: documents.rows.map((d) => ({ id: d.id, type: d.type, status: d.status, createdAt: new Date(d.created_at).toISOString() })),
       priceList: r.pl_id ? { id: r.pl_id, code: r.pl_code!, name: r.pl_name! } : null,

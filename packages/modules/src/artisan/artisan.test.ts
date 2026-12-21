@@ -12,10 +12,17 @@ describe('formulaire « Devenir artisan »', () => {
     expect(Artisan.ApplicationBody.safeParse(valid).success).toBe(true);
   });
 
-  it('au moins un métier, cinq au plus, sans doublon', () => {
+  it('au moins un métier, trente au plus, sans doublon', () => {
     expect(Artisan.ApplicationBody.safeParse({ ...valid, specialtyCodes: [] }).success).toBe(false);
-    expect(Artisan.ApplicationBody.safeParse({ ...valid, specialtyCodes: ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'] }).success).toBe(false);
+    expect(Artisan.ApplicationBody.safeParse({ ...valid, specialtyCodes: ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'] }).success).toBe(true);
+    expect(Artisan.ApplicationBody.safeParse({ ...valid, specialtyCodes: Array.from({ length: 31 }, (_, i) => `T${i}`) }).success).toBe(false);
     expect(Artisan.ApplicationBody.safeParse({ ...valid, specialtyCodes: ['PLUMBER', 'PLUMBER'] }).success).toBe(false);
+  });
+
+  it('« Autre » : métier écrit, seul ou avec ceux de la liste', () => {
+    expect(Artisan.ApplicationBody.safeParse({ ...valid, specialtyCodes: [], otherTrade: 'Vitrier' }).success).toBe(true);
+    expect(Artisan.ApplicationBody.safeParse({ ...valid, otherTrade: 'Vitrier' }).success).toBe(true);
+    expect(Artisan.ApplicationBody.safeParse({ ...valid, specialtyCodes: [], otherTrade: ' ' }).success).toBe(false);
   });
 
   it('zones : wilaya 1 à 58, au moins une, sans doublon', () => {

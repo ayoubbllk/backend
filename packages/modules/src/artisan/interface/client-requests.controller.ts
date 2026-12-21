@@ -7,6 +7,7 @@ import { ApiSurface, Ctx, Doc, IdempotencyKey, RateLimit, RequirePermission, Rou
 import { ArtisanJobs, RequestChats } from '../application/artisan-jobs';
 import { ClientServiceRequests, REQUEST_FILE_MIME_TYPES } from '../application/client-requests';
 import { ArtisanDirectory } from '../application/artisan-directory';
+import { DirectJobs } from '../application/direct-jobs';
 
 /**
  * Demandes d'intervention du client dans l'application (compte obligatoire).
@@ -231,6 +232,79 @@ export class ArtisanDirectoryController {
   profile(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ArtisanIdParam) p: { artisanId: string }): Promise<MobileServices.ArtisanPublicProfile> {
     return this.directory.profile(ctx, p.artisanId);
   }
+
+  @Post(':artisanId/conversation')
+  @HttpCode(200)
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @RateLimit({ points: 20, windowSeconds: 60, by: 'user' })
+  @Doc({ summary: '« Discuter » : ouvre la discussion directe (10 nouveaux artisans par jour au plus)', response: MobileServices.ConversationSummary })
+  open(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ArtisanIdParam) p: { artisanId: string }): Promise<MobileServices.ConversationSummary> {
+    return this.directory.openConversation(ctx, p.artisanId);
+  }
+}
+
+/** Travail confié depuis une discussion directe, et signalements. */
+@ApiSurface('WEB')
+@Controller('shop/v1/mobile/conversations')
+export class DirectJobsController {
+  constructor(private readonly jobs: DirectJobs) {}
+
+  @Post(':id/job')
+  @HttpCode(201)
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @RateLimit({ points: 10, windowSeconds: 60, by: 'user' })
+  @Doc({ summary: '« Choisir cet artisan » : crée le travail (en attente de l’artisan, 48 h)', status: 201, response: MobileServices.ConversationSummary })
+  choose(
+    @Ctx() ctx: RequestContext,
+    @ZParams(MobileServices.ConversationIdParam) p: { id: string },
+    @ZBody(MobileServices.ChooseArtisanBody) body: MobileServices.ChooseArtisanBody,
+  ): Promise<MobileServices.ConversationSummary> {
+    return this.jobs.choose(ctx, p.id, body);
+  }
+
+  @Post(':id/job/:action')
+  @HttpCode(200)
+  @RequirePermission('shop.account')
+  @RoutePriority('P2')
+  @RateLimit({ points: 20, windowSeconds: 60, by: 'user' })
+  @Doc({ summary: 'Étape du travail : confirm, decline, withdraw, work-done (artisan) ; cancel, done, not-done, rate (client)', response: MobileServices.ConversationSummary })
+  act(
+    @Ctx() ctx: RequestContext,
+    @ZParams(MobileServices.JobActionParam) p: { id: string; action: MobileServices.JobAction },
+    @ZBody(MobileServices.JobActionBody) body: MobileServices.JobActionBody,
+  ): Promise<MobileServices.ConversationSummary> {
+    return this.jobs.act(ctx, p.id, p.action, body);
+  }
+
+  @Post(':id/reports')
+  @HttpCode(201)
+  @RequirePermission('shop.account')
+  @RoutePriority('P3')
+  @RateLimit({ points: 10, windowSeconds: 60, by: 'user' })
+  @Doc({ summary: '« Signaler » un message ou le travail à BigPod', status: 201, response: MobileServices.ReportCreated })
+  report(
+    @Ctx() ctx: RequestContext,
+    @ZParams(MobileServices.ConversationIdParam) p: { id: string },
+    @ZBody(MobileServices.ReportBody) body: MobileServices.ReportBody,
+  ): Promise<{ id: string }> {
+    return this.jobs.report(ctx, p.id, body);
+  }
+
+  @Post(':id/reports/:reportId/photos')
+  @HttpCode(201)
+  @RequirePermission('shop.account')
+  @RoutePriority('P3')
+  @RateLimit({ points: 20, windowSeconds: 60, by: 'user' })
+  @Doc({ summary: 'Photo d’un signalement (corps = image JPEG ou PNG)', status: 201, response: MobileServices.ReportCreated })
+  photo(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ReportPhotoParam) p: { id: string; reportId: string }, @Req() request: FastifyRequest): Promise<{ id: string }> {
+    const mime = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+    if (!['image/jpeg', 'image/png'].includes(mime) || !Buffer.isBuffer(request.body)) {
+      throw new AppError('VALIDATION_FAILED', 'Envoyez la photo avec Content-Type image/jpeg ou image/png');
+    }
+    return this.jobs.reportPhoto(ctx, p.id, p.reportId, mime, request.body);
+  }
 }
 
 /** Discussions client ↔ artisan (une par demande et par artisan choisi). */
@@ -337,5 +411,54 @@ export class ErpRequestFollowUpController {
   @Doc({ summary: 'Clôturer la demande (après l’appel au client) : elle passe dans l’historique du client', response: MobileServices.ErpRequestFollowUp })
   close(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ClientRequestIdParam) p: { id: string }): Promise<MobileServices.ErpRequestFollowUp> {
     return this.requests.erpClose(ctx, p.id);
+  }
+}
+
+/** Travaux confiés aux artisans depuis l'application : suivi, statistiques, signalements. */
+@ApiSurface('ERP')
+@Controller('erp/v1/artisan-jobs')
+export class ErpDirectJobsController {
+  constructor(private readonly jobs: DirectJobs) {}
+
+  @Get()
+  @RequirePermission(READ)
+  @RoutePriority('P3')
+  @Doc({ summary: 'Travaux (300 derniers) : statut, client et téléphone, artisan, dates, motif', response: z.array(MobileServices.ErpDirectJob) })
+  list(@Ctx() ctx: RequestContext, @ZQuery(MobileServices.ErpDirectJobsQuery) q: { status?: MobileServices.DirectJobStatus }): Promise<MobileServices.ErpDirectJob[]> {
+    return this.jobs.erpList(ctx, q.status);
+  }
+
+  @Get('stats')
+  @RequirePermission(READ)
+  @RoutePriority('P3')
+  @Doc({ summary: 'Statistiques : par statut, par artisan (terminés, annulés, signalements), motifs', response: MobileServices.ErpDirectJobStats })
+  stats(@Ctx() ctx: RequestContext): Promise<MobileServices.ErpDirectJobStats> {
+    return this.jobs.erpStats(ctx);
+  }
+
+  @Get('reports')
+  @RequirePermission(READ)
+  @RoutePriority('P3')
+  @Doc({ summary: 'Signalements (non traités en premier)', response: z.array(MobileServices.ErpJobReport) })
+  reports(@Ctx() ctx: RequestContext): Promise<MobileServices.ErpJobReport[]> {
+    return this.jobs.erpReports(ctx);
+  }
+
+  @Post('reports/:id/handled')
+  @HttpCode(200)
+  @RequirePermission('artisans.manage')
+  @RoutePriority('P3')
+  @Doc({ summary: 'Signalement traité (après l’appel)', response: MobileServices.ReportCreated })
+  handled(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ErpReportParam) p: { id: string }): Promise<{ id: string }> {
+    return this.jobs.erpHandle(ctx, p.id);
+  }
+
+  @Get('reports/:id/photos/:photoId')
+  @RequirePermission(READ)
+  @RoutePriority('P3')
+  @Doc({ summary: 'Photo d’un signalement' })
+  async photo(@Ctx() ctx: RequestContext, @ZParams(MobileServices.ErpReportPhotoParam) p: { id: string; photoId: string }, @Res() reply: FastifyReply): Promise<void> {
+    const { mime, content } = await this.jobs.erpReportPhoto(ctx, p.id, p.photoId);
+    await reply.header('content-type', mime).header('cache-control', 'private, no-store').header('content-disposition', 'inline').send(content);
   }
 }

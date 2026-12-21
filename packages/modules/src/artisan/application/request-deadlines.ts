@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { RequestContext } from '@erp/kernel';
 import { sql } from 'kysely';
-import { UnitOfWork } from '../../platform';
+import { type TxContext, UnitOfWork } from '../../platform';
 
 /** Artisan contacté qui n'a ni répondu (« J'accepte », « Je ne peux pas ») ni écrit. */
 export const NO_RESPONSE_HOURS = 48;
@@ -14,6 +14,23 @@ export interface DeadlineResult {
   noResponse: number;
   autoDone: number;
   noConfirmation: number;
+  jobsExpired: number;
+  jobsAutoDone: number;
+}
+
+/**
+ * Travaux confiés depuis une discussion directe : 48 h sans réponse de
+ * l'artisan → EXPIRED ; 7 jours sans réponse du client après « Travail
+ * terminé » → DONE. Appelé par le worker et au début des appels du chat.
+ */
+export async function sweepDirectJobs(db: Pick<TxContext, 'db'>['db']): Promise<{ expired: number; autoDone: number }> {
+  const expired = await sql`
+    UPDATE artisan.jobs SET status = 'EXPIRED', closed_at = now()
+    WHERE status = 'WAITING' AND created_at < now() - make_interval(hours => ${NO_RESPONSE_HOURS})`.execute(db);
+  const autoDone = await sql`
+    UPDATE artisan.jobs SET status = 'DONE', closed_at = now(), auto_closed = true
+    WHERE status = 'TO_VALIDATE' AND done_declared_at < now() - make_interval(days => ${AUTO_DONE_DAYS})`.execute(db);
+  return { expired: Number(expired.numAffectedRows ?? 0n), autoDone: Number(autoDone.numAffectedRows ?? 0n) };
 }
 
 /**
@@ -45,7 +62,10 @@ export class ServiceRequestDeadlines {
       const noConfirmation = await sql`
         UPDATE artisan.service_requests SET status = 'DONE', closed_at = now(), closed_reason = 'NO_CONFIRMATION'
         WHERE handled_by = 'ARTISAN' AND status = 'ACCEPTED' AND confirmed_at < now() - make_interval(days => ${NO_CONFIRMATION_DAYS})`.execute(tx.db);
+      const jobs = await sweepDirectJobs(tx.db);
       return {
+        jobsExpired: jobs.expired,
+        jobsAutoDone: jobs.autoDone,
         noResponse: Number(noResponse.numAffectedRows ?? 0n),
         autoDone: Number(autoDone.numAffectedRows ?? 0n),
         noConfirmation: Number(noConfirmation.numAffectedRows ?? 0n),

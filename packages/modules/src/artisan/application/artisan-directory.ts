@@ -4,12 +4,16 @@ import { AppError, type RequestContext, requireUserId } from '@erp/kernel';
 import { sql } from 'kysely';
 import { notFound, type TxContext, UnitOfWork } from '../../platform';
 import { SalesApi } from '../../sales';
+import { chatColumns, chatFrom, type ChatRow, toChat } from './artisan-jobs';
+
+/** Nouveaux artisans qu'un client peut contacter par jour (protection contre le démarchage). */
+export const MAX_NEW_ARTISANS_PER_DAY = 10;
 
 /**
  * « Choisir un artisan » dans l'application : le client voit tous les artisans
- * vérifiés de son enseigne (tous métiers) et ouvre un profil. Il lui envoie
- * ensuite une demande (ClientServiceRequests.create avec artisanId) : la
- * discussion s'ouvre quand l'artisan accepte.
+ * vérifiés de son enseigne (tous métiers), ouvre un profil et clique
+ * « Discuter » : la discussion s'ouvre tout de suite. Il confie ensuite un
+ * travail depuis la discussion (DirectJobs).
  */
 @Injectable()
 export class ArtisanDirectory {
@@ -43,6 +47,33 @@ export class ArtisanDirectory {
         memberSince: r.verified_at ? new Date(r.verified_at).toISOString() : null,
         areas: areas.rows.map((a) => ({ wilayaCode: a.wilaya_code, commune: a.commune })),
       };
+    });
+  }
+
+  /** « Discuter » : ouvre (ou retrouve) la discussion directe avec cet artisan. */
+  openConversation(ctx: RequestContext, artisanId: string): Promise<MobileServices.ConversationSummary> {
+    return this.uow.run(ctx, { reason: 'Discussion ouverte avec un artisan' }, async (tx) => {
+      const me = await this.me(tx);
+      const ok = (await sql<{ id: string }>`SELECT p.id ${cardFrom(me)} AND p.id = ${artisanId}::uuid`.execute(tx.db)).rows[0];
+      if (!ok) throw notFound('artisan');
+      const exists = (await sql`SELECT 1 FROM artisan.conversations WHERE request_id IS NULL AND customer_id = ${me.id}::uuid AND artisan_id = ${artisanId}::uuid`.execute(tx.db)).rows[0];
+      if (!exists) {
+        const today = (await sql<{ n: number }>`
+          SELECT count(*)::int AS n FROM artisan.conversations
+          WHERE request_id IS NULL AND customer_id = ${me.id}::uuid AND created_at >= date_trunc('day', now())`.execute(tx.db)).rows[0]!.n;
+        if (today >= MAX_NEW_ARTISANS_PER_DAY) {
+          throw new AppError('BUSINESS_RULE_VIOLATED', `${MAX_NEW_ARTISANS_PER_DAY} nouveaux artisans par jour au plus : réessayez demain`);
+        }
+        await sql`
+          INSERT INTO artisan.conversations (customer_id, artisan_id) VALUES (${me.id}::uuid, ${artisanId}::uuid)
+          ON CONFLICT (customer_id, artisan_id) WHERE request_id IS NULL DO NOTHING`.execute(tx.db);
+      }
+      const userId = requireUserId(tx.ctx);
+      const c = (await sql<ChatRow>`
+        SELECT ${chatColumns(userId)} ${chatFrom(userId)}
+          AND cv.request_id IS NULL AND cv.customer_id = ${me.id}::uuid AND cv.artisan_id = ${artisanId}::uuid`.execute(tx.db)).rows[0];
+      if (!c) throw notFound('conversation');
+      return toChat(c);
     });
   }
 

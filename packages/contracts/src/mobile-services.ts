@@ -227,6 +227,12 @@ export const ConversationSummary = z.object({
   lastAt: IsoDateTime.nullable(),
   unread: z.number().int(),
   open: z.boolean().describe('Faux quand la demande est annulée, terminée ou attribuée à un autre artisan'),
+  artisanId: Uuid,
+  artisanTrades: z.array(z.object({ code: z.string(), name: z.string() })).describe('Métiers de l’artisan (pour « Choisir cet artisan »)'),
+  job: z.lazy(() => DirectJob).nullable().describe('Dernier travail de cette discussion directe (null : aucun)'),
+  clientChoseOther: z.boolean().describe('Côté artisan : le client a confirmé un autre artisan (discussion ouverte pour parler seulement)'),
+  activeJobElsewhere: z.object({ conversationId: Uuid, artisanName: z.string(), status: z.string() }).nullable()
+    .describe('Côté client : son travail actif avec un autre artisan (« Changer pour cet artisan ? »)'),
 });
 export type ConversationSummary = z.infer<typeof ConversationSummary>;
 
@@ -235,3 +241,111 @@ export type ConversationMessages = z.infer<typeof ConversationMessages>;
 
 export const SendMessageBody = z.strictObject({ body: z.string().trim().min(1).max(2000) });
 export type SendMessageBody = z.infer<typeof SendMessageBody>;
+
+// ----------------------------------------------------------- travaux confiés depuis une discussion directe
+
+/**
+ * WAITING → IN_PROGRESS → TO_VALIDATE → DONE ; autres fins : DECLINED, EXPIRED
+ * (48 h sans réponse), CANCELLED_CLIENT, CANCELLED_ARTISAN. Seul DONE compte.
+ */
+export const DirectJobStatus = z.enum(['WAITING', 'IN_PROGRESS', 'TO_VALIDATE', 'DONE', 'DECLINED', 'EXPIRED', 'CANCELLED_CLIENT', 'CANCELLED_ARTISAN']);
+export type DirectJobStatus = z.infer<typeof DirectJobStatus>;
+
+/** Motifs du client (changer d'artisan / annuler). */
+export const ClientJobReason = z.enum(['NO_ANSWER', 'TOO_EXPENSIVE', 'NOT_AVAILABLE_DATE', 'NOT_COMFORTABLE', 'FOUND_OTHER', 'OTHER']);
+/** Motifs de l'artisan (refuser / se désister). */
+export const ArtisanJobReason = z.enum(['NOT_AVAILABLE', 'TOO_FAR', 'OUT_OF_SKILLS', 'OTHER']);
+/** Motifs d'un signalement. */
+export const ReportReason = z.enum(['BAD_WORK', 'DELAY_ABSENCE', 'BEHAVIOUR', 'INAPPROPRIATE_MESSAGE', 'OTHER']);
+
+export const DirectJob = z.object({
+  id: Uuid,
+  status: DirectJobStatus,
+  specialty: z.string(),
+  specialtyCode: z.string(),
+  description: z.string(),
+  reasonCode: z.string().nullable(),
+  reasonText: z.string().nullable(),
+  createdAt: IsoDateTime,
+  answerBefore: IsoDateTime.describe('L’artisan répond avant cette date (48 h), sinon EXPIRED'),
+  confirmedAt: IsoDateTime.nullable(),
+  doneDeclaredAt: IsoDateTime.nullable(),
+  validateBefore: IsoDateTime.nullable().describe('Sans réponse du client avant cette date (7 jours), le travail est terminé'),
+  closedAt: IsoDateTime.nullable(),
+  autoClosed: z.boolean(),
+  rating: z.number().int().nullable(),
+  ratingComment: z.string().nullable(),
+});
+export type DirectJob = z.infer<typeof DirectJob>;
+
+/** « Choisir cet artisan » : métier (parmi les siens) et besoin ; replaceReason si un autre travail est actif. */
+export const ChooseArtisanBody = z.strictObject({
+  specialtyCode: z.string().trim().min(2).max(40),
+  description: z.string().trim().min(3).max(1000),
+  replaceReasonCode: ClientJobReason.optional(),
+  replaceReasonText: z.string().trim().max(200).optional(),
+}).refine((b) => b.replaceReasonCode !== 'OTHER' || !!b.replaceReasonText, { message: 'Précisez le motif', path: ['replaceReasonText'] });
+export type ChooseArtisanBody = z.infer<typeof ChooseArtisanBody>;
+
+export const JobAction = z.enum(['confirm', 'decline', 'withdraw', 'work-done', 'cancel', 'done', 'not-done', 'rate']);
+export type JobAction = z.infer<typeof JobAction>;
+export const JobActionParam = z.strictObject({ id: Uuid, action: JobAction });
+
+/** Corps des actions : motif (decline, withdraw, cancel) ou note (rate). */
+export const JobActionBody = z.strictObject({
+  reasonCode: z.string().trim().max(40).optional(),
+  reasonText: z.string().trim().max(200).optional(),
+  rating: z.number().int().min(1).max(5).optional(),
+  comment: z.string().trim().max(500).optional(),
+});
+export type JobActionBody = z.infer<typeof JobActionBody>;
+
+export const ReportBody = z.strictObject({
+  reasonCode: ReportReason,
+  text: z.string().trim().max(1000).optional(),
+  messageId: Uuid.optional().describe('Message signalé'),
+}).refine((b) => b.reasonCode !== 'OTHER' || !!b.text, { message: 'Précisez le motif', path: ['text'] });
+export type ReportBody = z.infer<typeof ReportBody>;
+export const ReportCreated = z.object({ id: Uuid });
+export const ReportPhotoParam = z.strictObject({ id: Uuid, reportId: Uuid });
+
+// ERP
+
+export const ErpDirectJob = DirectJob.extend({
+  number: z.string(),
+  clientName: z.string(),
+  clientPhone: z.string().nullable(),
+  artisanId: Uuid,
+  artisanName: z.string(),
+  artisanPhone: z.string().nullable(),
+  reports: z.number().int(),
+});
+export type ErpDirectJob = z.infer<typeof ErpDirectJob>;
+export const ErpDirectJobsQuery = z.strictObject({ status: DirectJobStatus.optional() });
+
+export const ErpJobReport = z.object({
+  id: Uuid,
+  createdAt: IsoDateTime,
+  reporterRole: z.enum(['CLIENT', 'ARTISAN']),
+  reasonCode: z.string(),
+  text: z.string().nullable(),
+  message: z.string().nullable().describe('Texte du message signalé'),
+  clientName: z.string(),
+  clientPhone: z.string().nullable(),
+  artisanName: z.string(),
+  artisanPhone: z.string().nullable(),
+  jobNumber: z.string().nullable(),
+  jobStatus: DirectJobStatus.nullable(),
+  photoIds: z.array(Uuid),
+  handledAt: IsoDateTime.nullable(),
+});
+export type ErpJobReport = z.infer<typeof ErpJobReport>;
+export const ErpReportParam = z.strictObject({ id: Uuid });
+export const ErpReportPhotoParam = z.strictObject({ id: Uuid, photoId: Uuid });
+
+export const ErpDirectJobStats = z.object({
+  byStatus: z.array(z.object({ status: DirectJobStatus, count: z.number().int() })),
+  byArtisan: z.array(z.object({ artisanId: Uuid, artisanName: z.string(), done: z.number().int(), cancelled: z.number().int(), declined: z.number().int(), reports: z.number().int(), ratingAvg: z.string().nullable() })),
+  reasons: z.array(z.object({ kind: z.enum(['CLIENT', 'ARTISAN', 'REPORT']), code: z.string(), count: z.number().int() })),
+});
+export type ErpDirectJobStats = z.infer<typeof ErpDirectJobStats>;

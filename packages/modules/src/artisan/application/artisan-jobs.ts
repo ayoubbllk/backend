@@ -6,6 +6,7 @@ import { AppError, type RequestContext, requireUserId } from '@erp/kernel';
 import { sql } from 'kysely';
 import { notFound, type TxContext, UnitOfWork } from '../../platform';
 import { kindOf, numberOf, OWNER_TYPE, storageRoot } from './client-requests';
+import { sweepDirectJobs } from './request-deadlines';
 
 type Db = Pick<TxContext, 'db'>['db'];
 
@@ -202,6 +203,7 @@ export class RequestChats {
   list(ctx: RequestContext): Promise<MobileServices.ConversationSummary[]> {
     return this.uow.run(ctx, {}, async (tx) => {
       const userId = requireUserId(tx.ctx);
+      await sweepDirectJobs(tx.db);
       const rows = await sql<ChatRow>`
         SELECT ${chatColumns(userId)} ${chatFrom(userId)}
         ORDER BY coalesce((SELECT max(m.sent_at) FROM artisan.messages m WHERE m.conversation_id = cv.id), cv.created_at) DESC LIMIT 100`.execute(tx.db);
@@ -212,6 +214,7 @@ export class RequestChats {
   messages(ctx: RequestContext, id: string, after?: string): Promise<MobileServices.ConversationMessages> {
     return this.uow.run(ctx, {}, async (tx) => {
       const userId = requireUserId(tx.ctx);
+      await sweepDirectJobs(tx.db);
       const c = await this.mine(tx.db, userId, id);
       await sql`UPDATE artisan.messages SET read_at = now() WHERE conversation_id = ${id}::uuid AND sender_user_id <> ${userId}::uuid AND read_at IS NULL`.execute(tx.db);
       const rows = await sql<{ id: string; sender_user_id: string; body: string; sent_at: Date; read_at: Date | null }>`
@@ -263,7 +266,7 @@ export const chatFrom = (userId: string) => sql`
   JOIN sales.customers c ON c.id = coalesce(r.customer_id, cv.customer_id)
   JOIN artisan.artisan_profiles p ON p.id = cv.artisan_id
   LEFT JOIN artisan.request_artisans ra ON ra.request_id = r.id AND ra.artisan_id = p.id
-  WHERE ra.request_id IS NOT NULL AND ra.status NOT IN ('INVITED', 'VIEWED') -- la discussion s'ouvre quand l'artisan accepte
+  WHERE (cv.request_id IS NULL OR (ra.request_id IS NOT NULL AND ra.status NOT IN ('INVITED', 'VIEWED')))
     AND (p.user_id = ${userId}::uuid
          OR EXISTS (SELECT 1 FROM sales.customer_users cu WHERE cu.customer_id = c.id AND cu.user_id = ${userId}::uuid AND cu.role IN ('OWNER', 'BUYER')))`;
 
@@ -278,11 +281,57 @@ export const chatColumns = (userId: string) => sql`
   (SELECT max(m.sent_at) FROM artisan.messages m WHERE m.conversation_id = cv.id) AS last_at,
   (SELECT count(*)::int FROM artisan.messages m WHERE m.conversation_id = cv.id AND m.sender_user_id <> ${userId}::uuid AND m.read_at IS NULL) AS unread,
   CASE WHEN cv.request_id IS NULL THEN p.status = 'VERIFIED'
-       ELSE r.handled_by = 'ARTISAN' AND ((r.status = 'OPEN' AND ra.status = 'ACCEPTED') OR (r.status = 'ACCEPTED' AND ra.status = 'SELECTED')) END AS open`;
+       ELSE r.handled_by = 'ARTISAN' AND ((r.status = 'OPEN' AND ra.status = 'ACCEPTED') OR (r.status = 'ACCEPTED' AND ra.status = 'SELECTED')) END AS open,
+  p.id AS artisan_id,
+  coalesce((SELECT json_agg(json_build_object('code', sp.code, 'name', sp.name_fr) ORDER BY sp.name_fr)
+            FROM artisan.artisan_specialties x JOIN artisan.specialties sp ON sp.id = x.specialty_id WHERE x.artisan_id = p.id), '[]') AS artisan_trades,
+  (SELECT row_to_json(j) FROM (${jobSelect} WHERE jb.conversation_id = cv.id ORDER BY jb.created_at DESC, jb.id DESC LIMIT 1) j) AS job,
+  (cv.request_id IS NULL AND EXISTS (SELECT 1 FROM artisan.jobs o WHERE o.customer_id = c.id AND o.artisan_id <> p.id AND o.status IN ('IN_PROGRESS', 'TO_VALIDATE'))) AS client_chose_other,
+  (SELECT json_build_object('conversationId', o.conversation_id, 'artisanName', op.business_name, 'status', o.status)
+     FROM artisan.jobs o JOIN artisan.artisan_profiles op ON op.id = o.artisan_id
+    WHERE o.customer_id = c.id AND o.conversation_id <> cv.id AND o.status IN ('WAITING', 'IN_PROGRESS', 'TO_VALIDATE') LIMIT 1) AS active_elsewhere`;
+
+/** Un travail confié depuis une discussion directe (alias jb), pour row_to_json. */
+export const jobSelect = sql`
+  SELECT jb.id, jb.status, sj.name_fr AS specialty, sj.code AS specialty_code, jb.description, jb.reason_code, jb.reason_text,
+         jb.created_at, jb.confirmed_at, jb.done_declared_at, jb.closed_at, jb.auto_closed, jb.rating, jb.rating_comment
+  FROM artisan.jobs jb JOIN artisan.specialties sj ON sj.id = jb.specialty_id`;
+
+export interface JobJson {
+  id: string; status: MobileServices.DirectJobStatus; specialty: string; specialty_code: string; description: string;
+  reason_code: string | null; reason_text: string | null; created_at: string; confirmed_at: string | null;
+  done_declared_at: string | null; closed_at: string | null; auto_closed: boolean; rating: number | null; rating_comment: string | null;
+}
+
+/** L'artisan répond en 48 h ; le client valide en 7 jours (voir request-deadlines). */
+export const JOB_ANSWER_HOURS = 48;
+export const JOB_VALIDATE_DAYS = 7;
+const iso = (d: string | Date | null) => (d ? new Date(d).toISOString() : null);
+
+export const toDirectJob = (j: JobJson): MobileServices.DirectJob => ({
+  id: j.id,
+  status: j.status,
+  specialty: j.specialty,
+  specialtyCode: j.specialty_code,
+  description: j.description,
+  reasonCode: j.reason_code,
+  reasonText: j.reason_text,
+  createdAt: iso(j.created_at)!,
+  answerBefore: new Date(new Date(j.created_at).getTime() + JOB_ANSWER_HOURS * 3600_000).toISOString(),
+  confirmedAt: iso(j.confirmed_at),
+  doneDeclaredAt: iso(j.done_declared_at),
+  validateBefore: j.done_declared_at ? new Date(new Date(j.done_declared_at).getTime() + JOB_VALIDATE_DAYS * 86400_000).toISOString() : null,
+  closedAt: iso(j.closed_at),
+  autoClosed: j.auto_closed,
+  rating: j.rating,
+  ratingComment: j.rating_comment,
+});
 
 export interface ChatRow {
   id: string; request_id: string | null; specialty: string; my_role: 'CLIENT' | 'ARTISAN'; other_name: string;
   last_message: string | null; last_at: Date | null; unread: number; open: boolean;
+  artisan_id: string; artisan_trades: { code: string; name: string }[]; job: JobJson | null; client_chose_other: boolean;
+  active_elsewhere: { conversationId: string; artisanName: string; status: string } | null;
 }
 
 export const toChat = (c: ChatRow): MobileServices.ConversationSummary => ({
@@ -296,5 +345,10 @@ export const toChat = (c: ChatRow): MobileServices.ConversationSummary => ({
   lastAt: c.last_at ? new Date(c.last_at).toISOString() : null,
   unread: c.unread,
   open: c.open,
+  artisanId: c.artisan_id,
+  artisanTrades: c.artisan_trades,
+  job: c.job ? toDirectJob(c.job) : null,
+  clientChoseOther: c.my_role === 'ARTISAN' && c.client_chose_other,
+  activeJobElsewhere: c.my_role === 'CLIENT' ? c.active_elsewhere : null,
 });
 

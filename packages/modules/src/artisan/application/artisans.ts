@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Artisan } from '@erp/contracts';
-import { AppError, Money, type RequestContext, requireUserId } from '@erp/kernel';
+import { actorUserId, AppError, Money, type RequestContext, requireUserId } from '@erp/kernel';
 import { type RawBuilder, sql } from 'kysely';
 import { RoleGrants } from '../../identity';
 import { decodeCursor, encodeCursor, likePattern, notFound, type TxContext, UnitOfWork } from '../../platform';
@@ -167,7 +167,9 @@ export class Artisans {
       if (p.status !== spec.from) throw new AppError('INVALID_TRANSITION', undefined, { status: p.status });
       if (action === 'verify' || action === 'reinstate') {
         // Séparation des tâches : l'accès au tarif artisan est accordé par une autre personne que l'inscripteur.
-        if (p.created_by === userId || p.user_id === userId) throw new AppError('SEGREGATION_OF_DUTIES');
+        // Exception : le super admin a tous les droits, il peut vérifier un artisan qu'il a inscrit
+        // (jamais son propre profil artisan).
+        if (p.user_id === userId || (p.created_by === userId && !(await isSuperAdmin(tx.db, userId)))) throw new AppError('SEGREGATION_OF_DUTIES');
         // Justificatifs : une pièce d'identité acceptée est exigée avant la première vérification.
         if (action === 'verify') {
           const idOk = await sql<{ n: number }>`SELECT count(*)::int AS n FROM artisan.artisan_documents WHERE artisan_id = ${id}::uuid AND type = 'ID_CARD' AND status = 'ACCEPTED'`.execute(tx.db);
@@ -320,6 +322,8 @@ export class Artisans {
     if (!r) throw notFound('artisan');
     const specialties = await sql<{ id: string; code: string; name_fr: string; name_ar: string }>`
       SELECT s.id, s.code, s.name_fr, s.name_ar FROM artisan.artisan_specialties x JOIN artisan.specialties s ON s.id = x.specialty_id WHERE x.artisan_id = ${id}::uuid ORDER BY s.name_fr`.execute(db);
+    const viewer = actorUserId(ctx);
+    const viewerIsSuperAdmin = viewer ? await isSuperAdmin(db, viewer) : false;
     const otherTrade = (await sql<{ other_trade: string | null }>`SELECT other_trade FROM artisan.artisan_profiles WHERE id = ${id}::uuid`.execute(db)).rows[0]?.other_trade ?? null;
     const areas = await sql<{ id: string; wilaya_code: number; commune: string | null; radius_km: number | null }>`
       SELECT id, wilaya_code, commune, radius_km FROM artisan.service_areas WHERE artisan_id = ${id}::uuid ORDER BY wilaya_code, commune NULLS FIRST`.execute(db);
@@ -352,6 +356,7 @@ export class Artisans {
       verifiedByName: r.verified_name,
       specialtyList: specialties.rows.map((s) => ({ id: s.id, code: s.code, nameFr: s.name_fr, nameAr: s.name_ar })),
       otherTrade,
+      viewerIsSuperAdmin,
       areas: areas.rows.map((a) => ({ id: a.id, wilayaCode: a.wilaya_code, commune: a.commune, radiusKm: a.radius_km })),
       documents: documents.rows.map((d) => ({ id: d.id, type: d.type, status: d.status, createdAt: new Date(d.created_at).toISOString() })),
       priceList: r.pl_id ? { id: r.pl_id, code: r.pl_code!, name: r.pl_name! } : null,
@@ -440,3 +445,12 @@ const toRule = (r: RuleRow): Artisan.BenefitRule => ({
   to: r.to,
   createdByName: r.created_name,
 });
+
+/** Rôle SUPER_ADMIN en cours de validité : tous les droits, y compris vérifier un artisan qu'il a inscrit. */
+async function isSuperAdmin(db: Db, userId: string): Promise<boolean> {
+  const r = await sql<{ ok: number }>`
+    SELECT 1 AS ok FROM core.user_role_assignments a JOIN core.roles r ON r.id = a.role_id
+    WHERE a.user_id = ${userId}::uuid AND r.code = 'SUPER_ADMIN'
+      AND a.valid_from <= now() AND (a.valid_until IS NULL OR a.valid_until > now()) LIMIT 1`.execute(db);
+  return r.rows.length > 0;
+}

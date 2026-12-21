@@ -53,6 +53,7 @@ export const ArtisanDetail = ArtisanSummary.extend({
   verifiedByName: z.string().nullable(),
   specialtyList: z.array(Specialty),
   otherTrade: z.string().nullable().describe('« Autre » : métier écrit par l’artisan, absent de la liste'),
+  viewerIsSuperAdmin: z.boolean().describe('Le lecteur est super admin : il peut vérifier un artisan qu’il a lui-même inscrit'),
   areas: z.array(ServiceArea),
   documents: z.array(z.object({ id: Uuid, type: z.string(), status: z.string(), createdAt: IsoDateTime })),
   priceList: z.object({ id: Uuid, code: z.string(), name: z.string() }).nullable(),

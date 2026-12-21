@@ -90,7 +90,7 @@ export class Artisans {
   }
 
   /** Inscription : la fiche client devient ARTISAN, le compte de connexion en est propriétaire, profil PENDING. */
-  register(ctx: RequestContext, body: { customerId: string; login: string; businessName: string; bio?: string; specialtyIds: string[]; areas: AreaInput[] }): Promise<Artisan.ArtisanDetail> {
+  register(ctx: RequestContext, body: { customerId: string; login: string; businessName: string; bio?: string; specialtyIds: string[]; otherTrade?: string; areas: AreaInput[] }): Promise<Artisan.ArtisanDetail> {
     return this.uow.run(ctx, { reason: `Inscription de l’artisan ${body.businessName}` }, async (tx) => {
       const login = body.login.trim();
       const user = (
@@ -110,6 +110,7 @@ export class Artisans {
         VALUES (${user.id}::uuid, ${body.customerId}::uuid, ${body.businessName}, ${body.bio ?? null}) RETURNING id`.execute(tx.db);
       const id = r.rows[0]!.id;
       await this.setSpecialties(tx.db, id, body.specialtyIds);
+      if (body.otherTrade) await sql`UPDATE artisan.artisan_profiles SET other_trade = ${body.otherTrade} WHERE id = ${id}::uuid`.execute(tx.db);
       for (const a of body.areas) await insertArea(tx.db, id, a);
       return this.detail(tx.db, ctx, id);
     });

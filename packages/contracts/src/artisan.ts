@@ -77,9 +77,10 @@ export const RegisterArtisanBody = z.strictObject({
   login: z.string().trim().min(5).max(120).describe('E-mail ou téléphone du compte de connexion de l’artisan'),
   businessName: z.string().trim().min(2).max(120),
   bio: z.string().trim().max(1000).optional(),
-  specialtyIds: z.array(Uuid).min(1).max(10),
-  areas: z.array(AreaInput).min(1).max(20),
-});
+  specialtyIds: z.array(Uuid).max(30),
+  otherTrade: z.string().trim().min(2).max(80).optional().describe('Métier hors liste (« Autre »)'),
+  areas: z.array(AreaInput).min(1).max(60),
+}).refine((b) => b.specialtyIds.length > 0 || !!b.otherTrade, { message: 'Choisissez au moins un métier', path: ['specialtyIds'] });
 export const UpdateArtisanBody = z.strictObject({
   businessName: z.string().trim().min(2).max(120).optional(),
   bio: z.string().trim().max(1000).nullable().optional(),

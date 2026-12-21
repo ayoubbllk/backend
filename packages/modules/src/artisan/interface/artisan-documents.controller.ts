@@ -3,7 +3,7 @@ import { Artisan } from '@erp/contracts';
 import { AppError, type RequestContext } from '@erp/kernel';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { ApiSurface, Ctx, Doc, RequirePermission, RoutePriority, ZBody, ZParams } from '../../platform';
+import { ApiSurface, Ctx, Doc, RequirePermission, RoutePriority, ZBody, ZParams, ZQuery } from '../../platform';
 import { ArtisanDocuments, DOCUMENT_MIME_TYPES } from '../application/artisan-documents';
 
 /**
@@ -29,12 +29,12 @@ export class ShopArtisanDocumentsController {
   @RoutePriority('P2')
   // Corps = le fichier (8 Mo au plus). Deux fichiers au plus par type (recto, verso).
   @Doc({ summary: 'Envoyer un justificatif (photo JPEG/PNG ou PDF)', status: 201, response: Artisan.ArtisanDocument })
-  upload(@Ctx() ctx: RequestContext, @ZParams(Artisan.DocumentTypeParam) p: { type: Artisan.ArtisanDocumentType }, @Req() request: FastifyRequest): Promise<Artisan.ArtisanDocument> {
+  upload(@Ctx() ctx: RequestContext, @ZParams(Artisan.DocumentTypeParam) p: { type: Artisan.ArtisanDocumentType }, @Req() request: FastifyRequest, @ZQuery(Artisan.DocumentSideQuery) q: { side?: Artisan.ArtisanDocumentSide }): Promise<Artisan.ArtisanDocument> {
     const mime = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
     if (!(DOCUMENT_MIME_TYPES as readonly string[]).includes(mime) || !Buffer.isBuffer(request.body)) {
       throw new AppError('VALIDATION_FAILED', 'Envoyez le fichier avec Content-Type image/jpeg, image/png ou application/pdf');
     }
-    return this.documents.upload(ctx, p.type, mime, request.body);
+    return this.documents.upload(ctx, p.type, mime, request.body, q.side);
   }
 
   @Delete(':documentId')

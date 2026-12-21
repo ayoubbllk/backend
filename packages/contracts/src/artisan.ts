@@ -285,12 +285,17 @@ export const ArtisanDocumentType = z.enum(['ID_CARD', 'ARTISAN_CARD', 'RC', 'NIF
 export type ArtisanDocumentType = z.infer<typeof ArtisanDocumentType>;
 export const ArtisanDocumentStatus = z.enum(['PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED']);
 export type ArtisanDocumentStatus = z.infer<typeof ArtisanDocumentStatus>;
+/** Face d'une carte (pièce d'identité, carte d'artisan) : recto ou verso. */
+export const ArtisanDocumentSide = z.enum(['FRONT', 'BACK']);
+export type ArtisanDocumentSide = z.infer<typeof ArtisanDocumentSide>;
+export const DocumentSideQuery = z.object({ side: ArtisanDocumentSide.optional() });
 
 export const ArtisanDocument = z.object({
   id: Uuid,
   type: ArtisanDocumentType,
   status: ArtisanDocumentStatus.describe('PENDING : à contrôler ; ACCEPTED ; REJECTED : à renvoyer'),
   mime: z.string().describe('image/jpeg, image/png ou application/pdf'),
+  side: ArtisanDocumentSide.nullable().describe('FRONT : recto ; BACK : verso ; null si sans objet'),
   sizeBytes: z.number().int(),
   createdAt: IsoDateTime,
 });

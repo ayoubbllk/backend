@@ -35,6 +35,7 @@ interface DocumentRow {
   type: string;
   status: string;
   mime: string;
+  side: string | null;
   size_bytes: string | number;
   created_at: Date;
 }
@@ -44,6 +45,7 @@ const toView = (d: DocumentRow): Artisan.ArtisanDocument => ({
   type: d.type as Artisan.ArtisanDocumentType,
   status: d.status as Artisan.ArtisanDocumentStatus,
   mime: d.mime,
+  side: (d.side ?? null) as Artisan.ArtisanDocumentSide | null,
   sizeBytes: Number(d.size_bytes),
   createdAt: new Date(d.created_at).toISOString(),
 });
@@ -61,7 +63,7 @@ export class ArtisanDocuments {
 
   // ---------------------------------------------------------------- application
 
-  async upload(ctx: RequestContext, type: Artisan.ArtisanDocumentType, mime: string, file: Buffer): Promise<Artisan.ArtisanDocument> {
+  async upload(ctx: RequestContext, type: Artisan.ArtisanDocumentType, mime: string, file: Buffer, side?: Artisan.ArtisanDocumentSide): Promise<Artisan.ArtisanDocument> {
     const userId = requireUserId(ctx);
     if (!file.length) throw new AppError('VALIDATION_FAILED', 'Fichier vide');
     if (file.length > DOCUMENT_MAX_BYTES) throw new AppError('PAYLOAD_TOO_LARGE', 'Fichier trop lourd (8 Mo au plus)');
@@ -85,14 +87,22 @@ export class ArtisanDocuments {
         if (alive.rows[0]!.n >= MAX_PER_TYPE) {
           throw new AppError('BUSINESS_RULE_VIOLATED', 'Deux fichiers au plus par type : supprimez-en un d’abord');
         }
+        if (side) {
+          const same = await sql<{ n: number }>`
+            SELECT count(*)::int AS n FROM artisan.artisan_documents
+            WHERE artisan_id = ${profile.id}::uuid AND type = ${type} AND side = ${side} AND status IN ('PENDING', 'ACCEPTED')`.execute(tx.db);
+          if (same.rows[0]!.n > 0) {
+            throw new AppError('BUSINESS_RULE_VIOLATED', side === 'FRONT' ? 'Recto déjà envoyé : supprimez-le d’abord' : 'Verso déjà envoyé : supprimez-le d’abord');
+          }
+        }
         const attachmentId = newId();
         await sql`
           INSERT INTO core.attachments (id, company_id, owner_type, owner_id, s3_key, mime, size_bytes, checksum_sha256, is_private)
           VALUES (${attachmentId}::uuid, ${ctx.companyId}::uuid, 'artisan_document', ${id}::uuid, ${key}, ${real}, ${file.length},
                   ${createHash('sha256').update(file).digest('hex')}, true)`.execute(tx.db);
         await sql`
-          INSERT INTO artisan.artisan_documents (id, artisan_id, type, attachment_id, status)
-          VALUES (${id}::uuid, ${profile.id}::uuid, ${type}, ${attachmentId}::uuid, 'PENDING')`.execute(tx.db);
+          INSERT INTO artisan.artisan_documents (id, artisan_id, type, attachment_id, status, side)
+          VALUES (${id}::uuid, ${profile.id}::uuid, ${type}, ${attachmentId}::uuid, 'PENDING', ${side ?? null})`.execute(tx.db);
       });
     } catch (error) {
       await unlink(path).catch(() => undefined);
@@ -205,7 +215,7 @@ export class ArtisanDocuments {
   private async rows(db: Db, artisanId: string): Promise<DocumentRow[]> {
     return (
       await sql<DocumentRow>`
-        SELECT d.id, d.type, d.status, a.mime, a.size_bytes, d.created_at
+        SELECT d.id, d.type, d.status, a.mime, d.side, a.size_bytes, d.created_at
         FROM artisan.artisan_documents d JOIN core.attachments a ON a.id = d.attachment_id
         WHERE d.artisan_id = ${artisanId}::uuid ORDER BY d.created_at`.execute(db)
     ).rows;
@@ -214,7 +224,7 @@ export class ArtisanDocuments {
   private async row(db: Db, id: string): Promise<DocumentRow> {
     return (
       await sql<DocumentRow>`
-        SELECT d.id, d.type, d.status, a.mime, a.size_bytes, d.created_at
+        SELECT d.id, d.type, d.status, a.mime, d.side, a.size_bytes, d.created_at
         FROM artisan.artisan_documents d JOIN core.attachments a ON a.id = d.attachment_id WHERE d.id = ${id}::uuid`.execute(db)
     ).rows[0]!;
   }

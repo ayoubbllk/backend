@@ -74,6 +74,7 @@ export const CustomerListQuery = CursorQuery.extend({
   search: z.string().trim().min(2).max(100).optional(),
   type: CustomerType.optional(),
   status: CustomerStatus.optional(),
+  withoutArtisan: z.enum(['true']).optional().describe('true : seulement les clients sans profil artisan (inscription d’un artisan)'),
 });
 export type CustomerListQuery = z.infer<typeof CustomerListQuery>;
 

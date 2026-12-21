@@ -140,6 +140,7 @@ export class Customers {
         .limit(query.limit + 1);
       if (query.type) q = q.where('type', '=', query.type);
       if (query.status) q = q.where('status', '=', query.status);
+      if (query.withoutArtisan) q = q.where(sql<boolean>`NOT EXISTS (SELECT 1 FROM artisan.artisan_profiles ap WHERE ap.customer_id = sales.customers.id)`);
       if (query.search) {
         const pattern = likePattern(query.search);
         q = q.where((eb) => eb.or([eb('display_name', 'ilike', pattern), eb('phone', 'ilike', pattern), eb('code', 'ilike', pattern)]));

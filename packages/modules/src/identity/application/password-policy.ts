@@ -3,9 +3,9 @@ import type { TxContext } from '../../platform';
 /** Rôles « client » : au moindre autre rôle, le compte suit la règle du personnel. */
 const CUSTOMER_ROLES = ['CUSTOMER', 'ARTISAN'];
 const CUSTOMER_MIN_LENGTH = 8;
-const STAFF_MIN_LENGTH = 12;
+const STAFF_MIN_LENGTH = 8;
 
-/** Longueur minimale selon le type de compte : 8 pour un client ou un artisan, 12 pour le personnel. */
+/** Longueur minimale selon le type de compte : 8 caractères pour tous les comptes (client, artisan, personnel). */
 export function minPasswordLength(isStaff: boolean): number {
   return isStaff ? STAFF_MIN_LENGTH : CUSTOMER_MIN_LENGTH;
 }

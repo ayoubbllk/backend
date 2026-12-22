@@ -74,9 +74,9 @@ describe('contrat d’inscription', () => {
 });
 
 describe('mot de passe oublié', () => {
-  it('client : 8 caractères minimum ; personnel : 12', () => {
+  it('8 caractères minimum pour tous les comptes', () => {
     expect(minPasswordLength(false)).toBe(8);
-    expect(minPasswordLength(true)).toBe(12);
+    expect(minPasswordLength(true)).toBe(8);
   });
 
   it('le contrat refuse un code mal formé, un mot de passe court, un champ inconnu', () => {
@@ -111,10 +111,10 @@ describe('invitation des employés', () => {
     expect(missingPermissions('SUPER_ADMIN', ['users.manage', 'cash.transfer'], () => true)).toEqual([]);
   });
 
-  it('le mot de passe choisi à l’acceptation fait 12 caractères minimum', () => {
-    const ok = { email: 'karim@exemple.dz', code: '482915', password: 'douze-caract' };
+  it('le mot de passe choisi à l’acceptation fait 8 caractères minimum', () => {
+    const ok = { email: 'karim@exemple.dz', code: '482915', password: 'huit-car' };
     expect(Auth.AcceptInvitationBody.safeParse(ok).success).toBe(true);
-    expect(Auth.AcceptInvitationBody.safeParse({ ...ok, password: 'onze-caract' }).success).toBe(false);
+    expect(Auth.AcceptInvitationBody.safeParse({ ...ok, password: 'sept-ca' }).success).toBe(false);
   });
 
   it('le contrat d’invitation refuse un code de rôle mal formé et un champ inconnu', () => {

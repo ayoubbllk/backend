@@ -26,14 +26,14 @@ export const UserListQuery = CursorQuery.extend({
 export type UserListQuery = z.infer<typeof UserListQuery>;
 
 /**
- * Compte interne : e-mail ou téléphone, mot de passe initial (12 caractères minimum)
+ * Compte interne : e-mail ou téléphone, mot de passe initial (8 caractères minimum)
  * et premier rôle avec son périmètre. Un compte sans rôle dans la société n'existe pas pour elle.
  */
 export const CreateUserBody = z
   .strictObject({
     email: z.email().max(254).optional(),
     phone: z.string().regex(/^\+\d{8,15}$/, 'Téléphone au format international (+213…)').optional(),
-    password: z.string().min(12, '12 caractères minimum').max(256),
+    password: z.string().min(8, '8 caractères minimum').max(256),
     locale: z.enum(['fr', 'ar']).default('fr'),
     roleId: Uuid,
     branchId: Uuid.optional(),
@@ -50,7 +50,7 @@ export const UpdateUserBody = z
   .refine((b) => Object.keys(b).length > 0, 'Au moins un champ à modifier');
 export type UpdateUserBody = z.infer<typeof UpdateUserBody>;
 
-export const ResetPasswordBody = z.strictObject({ password: z.string().min(12, '12 caractères minimum').max(256) });
+export const ResetPasswordBody = z.strictObject({ password: z.string().min(8, '8 caractères minimum').max(256) });
 export const SetPinBody = z.strictObject({ pin: z.string().regex(/^\d{4,8}$/, 'PIN : 4 à 8 chiffres') });
 
 /** Affectation d'un rôle : le périmètre (agence, magasin, entrepôt) est porté par l'affectation, jamais par l'utilisateur. */

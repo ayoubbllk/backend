@@ -105,11 +105,11 @@ export const InvitationResponse = z.object({
 });
 export type InvitationResponse = z.infer<typeof InvitationResponse>;
 
-/** L'invité choisit son mot de passe (12 caractères minimum : compte du personnel). */
+/** L'invité choisit son mot de passe (8 caractères minimum, comme tous les comptes). */
 export const AcceptInvitationBody = z.strictObject({
   email: Email,
   code: z.string().regex(/^\d{6}$/),
-  password: z.string().min(12).max(256),
+  password: z.string().min(8).max(256),
 });
 export type AcceptInvitationBody = z.infer<typeof AcceptInvitationBody>;
 

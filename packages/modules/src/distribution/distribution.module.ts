@@ -9,11 +9,13 @@ import { DistributorDay } from './application/distributor-day';
 import { FieldSales } from './application/field-sales';
 import { Fleet } from './application/fleet';
 import { RouteClosing } from './application/route-closing';
+import { RouteNotifications } from './application/route-notifications';
 import { RouteReturns } from './application/route-returns';
 import { Routes } from './application/routes';
 import { Supervision } from './application/supervision';
 import { DistributionController } from './interface/distribution.controller';
 import { MobileDistributionController } from './interface/distributor.controller';
+import { MobileRouteNotificationsController } from './interface/route-notifications.controller';
 import { MobileSupervisionController } from './interface/supervision.controller';
 
 /**
@@ -23,8 +25,8 @@ import { MobileSupervisionController } from './interface/supervision.controller'
  */
 @Module({
   imports: [PricingModule, InventoryModule, FinanceModule, SalesModule],
-  controllers: [DistributionController, MobileDistributionController, MobileSupervisionController],
-  providers: [Fleet, Routes, DistributionApi, DistributorDay, Deliveries, FieldSales, RouteReturns, RouteClosing, Supervision],
+  controllers: [DistributionController, MobileDistributionController, MobileSupervisionController, MobileRouteNotificationsController],
+  providers: [Fleet, Routes, DistributionApi, DistributorDay, Deliveries, FieldSales, RouteReturns, RouteClosing, Supervision, RouteNotifications],
   exports: [DistributionApi],
 })
 export class DistributionModule {}

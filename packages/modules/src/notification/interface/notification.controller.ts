@@ -57,6 +57,15 @@ export class ShopInboxController extends InboxRoutes {
   }
 }
 
+/** Boîte de réception de l'application mobile (distributeur, admin, chef de magasin). */
+@ApiSurface('MOBILE')
+@Controller('mobile/v1/notifications')
+export class MobileInboxController extends InboxRoutes {
+  constructor(inbox: Inbox) {
+    super(inbox);
+  }
+}
+
 /** Gabarits de notification FR/AR (lot L). */
 @ApiSurface('ERP')
 @Controller('erp/v1/notification-templates')

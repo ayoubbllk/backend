@@ -122,3 +122,28 @@ export type FollowedClosings = z.infer<typeof FollowedClosings>;
 /** Valider une clôture depuis le mobile : même règle que l'ERP (autre personne, motif). */
 export const ValidateClosingBody = ValidateReconciliationBody;
 export type ValidateClosingBody = z.infer<typeof ValidateClosingBody>;
+
+// ------------------------------------------------------------------ tableau de bord (app mobile)
+
+export const DashboardQuery = z.strictObject({ period: z.enum(['DAY', 'WEEK', 'MONTH']).default('DAY') });
+export type DashboardQuery = z.infer<typeof DashboardQuery>;
+
+/** Chiffres du tableau de bord de l'admin mobile (périmètre de ses agences). */
+export const MobileDashboard = z.object({
+  period: z.enum(['DAY', 'WEEK', 'MONTH']),
+  from: IsoDate,
+  to: IsoDate,
+  revenue: MoneyString.describe('Ventes TTC hors commandes en attente ou annulées'),
+  revenueByChannel: z.object({ routes: MoneyString, app: MoneyString, counter: MoneyString }),
+  routesToday: z.number().int(),
+  routesInProgress: z.number().int(),
+  stopsDone: z.number().int(),
+  stopsTotal: z.number().int(),
+  lateStops: z.number().int().describe('Arrêts pas faits dont l’heure prévue est passée'),
+  closingsToValidate: z.number().int(),
+  closingsGap: z.string().describe('Somme des écarts de caisse des clôtures à valider'),
+  appOrders: z.number().int(),
+  appOrdersPending: z.number().int(),
+  creditOutstanding: MoneyString,
+});
+export type MobileDashboard = z.infer<typeof MobileDashboard>;

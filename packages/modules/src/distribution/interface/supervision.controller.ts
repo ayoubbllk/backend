@@ -77,6 +77,14 @@ export class MobileSupervisionController {
     return this.supervision.validateClosing(ctx, params.id, body);
   }
 
+  @Get('dashboard')
+  @RequirePermission('distribution.read')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Tableau de bord mobile : ventes, tournées du jour, clôtures à valider, commandes app, encours', response: S.MobileDashboard })
+  dashboard(@Ctx() ctx: RequestContext, @ZQuery(S.DashboardQuery) query: S.DashboardQuery): Promise<S.MobileDashboard> {
+    return this.supervision.dashboard(ctx, query);
+  }
+
   @Get('supervisors')
   @RequirePermission('supervisors.manage')
   @RoutePriority('P3')

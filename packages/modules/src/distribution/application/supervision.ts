@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Supervision as S } from '@erp/contracts';
-import { AppError, type RequestContext, requireUserId, type ScopeTarget } from '@erp/kernel';
+import { AppError, Decimal, Money, type RequestContext, requireUserId, type ScopeTarget } from '@erp/kernel';
 import { sql } from 'kysely';
 import { notFound, UnitOfWork } from '../../platform';
 import type { Db } from './route-access';
@@ -190,6 +190,69 @@ export class Supervision {
   async validateClosing(ctx: RequestContext, id: string, body: S.ValidateClosingBody): Promise<S.FollowedRouteDetail> {
     await this.followedRoute(ctx, id);
     return this.routes.validate(ctx, id, body);
+  }
+
+  // ------------------------------------------------------------------ tableau de bord
+
+  /** Chiffres du tableau de bord mobile ; la RLS limite les lignes aux agences du compte. */
+  dashboard(ctx: RequestContext, query: S.DashboardQuery): Promise<S.MobileDashboard> {
+    const period = query.period ?? 'DAY';
+    return this.uow.read(ctx, async (db) => {
+      const days = { DAY: 0, WEEK: 6, MONTH: 29 }[period];
+      const range = (
+        await sql<{ today: string; from: string }>`
+          SELECT (now() AT TIME ZONE 'Africa/Algiers')::date::text AS today,
+                 ((now() AT TIME ZONE 'Africa/Algiers')::date - ${days}::int)::text AS from`.execute(db)
+      ).rows[0]!;
+      const sales = (
+        await sql<{ routes: string; app: string; counter: string; app_orders: number; app_pending: number }>`
+          SELECT coalesce(sum(grand_total) FILTER (WHERE sales_channel = 'DISTRIBUTION' AND status NOT IN ('PENDING', 'CANCELLED', 'DRAFT')), 0)::text AS routes,
+                 coalesce(sum(grand_total) FILTER (WHERE sales_channel IN ('MOBILE', 'WEB') AND status NOT IN ('PENDING', 'CANCELLED', 'DRAFT')), 0)::text AS app,
+                 coalesce(sum(grand_total) FILTER (WHERE sales_channel NOT IN ('DISTRIBUTION', 'MOBILE', 'WEB') AND status NOT IN ('PENDING', 'CANCELLED', 'DRAFT')), 0)::text AS counter,
+                 count(*) FILTER (WHERE sales_channel IN ('MOBILE', 'WEB') AND status <> 'CANCELLED')::int AS app_orders,
+                 count(*) FILTER (WHERE sales_channel IN ('MOBILE', 'WEB') AND status = 'PENDING')::int AS app_pending
+          FROM sales.orders
+          WHERE (created_at AT TIME ZONE 'Africa/Algiers')::date BETWEEN ${range.from}::date AND ${range.today}::date`.execute(db)
+      ).rows[0]!;
+      const routes = (
+        await sql<{ total: number; in_progress: number; done: number; stops: number; late: number }>`
+          SELECT count(DISTINCT r.id) FILTER (WHERE r.status <> 'CANCELLED')::int AS total,
+                 count(DISTINCT r.id) FILTER (WHERE r.status = 'IN_PROGRESS')::int AS in_progress,
+                 count(s.id) FILTER (WHERE r.status <> 'CANCELLED' AND s.status IN ('DONE', 'FAILED', 'SKIPPED'))::int AS done,
+                 count(s.id) FILTER (WHERE r.status <> 'CANCELLED')::int AS stops,
+                 count(s.id) FILTER (WHERE r.status = 'IN_PROGRESS' AND s.status IN ('PENDING', 'ARRIVED')
+                                     AND s.planned_time < (now() AT TIME ZONE 'Africa/Algiers')::time)::int AS late
+          FROM distribution.routes r LEFT JOIN distribution.route_stops s ON s.route_id = r.id
+          WHERE r.planned_date = ${range.today}::date`.execute(db)
+      ).rows[0]!;
+      const closings = (
+        await sql<{ n: number; gap: string }>`
+          SELECT count(*)::int AS n, coalesce(sum(rc.cash_declared - rc.cash_expected), 0)::text AS gap
+          FROM distribution.routes r JOIN distribution.reconciliations rc ON rc.route_id = r.id
+          WHERE r.status = 'SUBMITTED'`.execute(db)
+      ).rows[0]!;
+      const credit = (
+        await sql<{ total: string }>`SELECT coalesce(sum(balance) FILTER (WHERE balance > 0), 0)::text AS total FROM sales.v_customer_balances`.execute(db)
+      ).rows[0]!;
+      const money = (v: string) => Money.of(v).toString();
+      return {
+        period,
+        from: range.from,
+        to: range.today,
+        revenue: money(new Decimal(sales.routes).plus(sales.app).plus(sales.counter).toString()),
+        revenueByChannel: { routes: money(sales.routes), app: money(sales.app), counter: money(sales.counter) },
+        routesToday: routes.total,
+        routesInProgress: routes.in_progress,
+        stopsDone: routes.done,
+        stopsTotal: routes.stops,
+        lateStops: routes.late,
+        closingsToValidate: closings.n,
+        closingsGap: new Decimal(closings.gap).toFixed(2),
+        appOrders: sales.app_orders,
+        appOrdersPending: sales.app_pending,
+        creditOutstanding: money(credit.total),
+      };
+    });
   }
 
   // ------------------------------------------------------------------ chefs de magasin

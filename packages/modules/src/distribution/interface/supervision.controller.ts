@@ -56,6 +56,27 @@ export class MobileSupervisionController {
     return this.supervision.routeTrack(ctx, params.id, query);
   }
 
+  @Get('closings')
+  @RequirePermission('distribution.read')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Clôtures des tournées suivies : à valider et validées (7 jours)', response: S.FollowedClosings })
+  closings(@Ctx() ctx: RequestContext, @ZQuery(S.ClosingsQuery) query: S.ClosingsQuery): Promise<S.FollowedClosings> {
+    return this.supervision.closings(ctx, query);
+  }
+
+  @Post('routes/:id/reconciliation')
+  @HttpCode(200)
+  @RequirePermission('routes.reconcile')
+  @RoutePriority('P1')
+  @Doc({ summary: 'Valider la clôture (autre personne que le distributeur, motif) : écarts comptabilisés', response: S.FollowedRouteDetail })
+  validateClosing(
+    @Ctx() ctx: RequestContext,
+    @ZParams(IdParam) params: { id: string },
+    @ZBody(S.ValidateClosingBody) body: S.ValidateClosingBody,
+  ): Promise<S.FollowedRouteDetail> {
+    return this.supervision.validateClosing(ctx, params.id, body);
+  }
+
   @Get('supervisors')
   @RequirePermission('supervisors.manage')
   @RoutePriority('P3')

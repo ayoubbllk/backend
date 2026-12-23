@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { IsoDate, IsoDateTime, Uuid } from './common';
-import { RouteDetail, RouteSummary } from './distribution';
+import { IsoDate, IsoDateTime, MoneyString, Uuid } from './common';
+import { RouteDetail, RouteSummary, ValidateReconciliationBody } from './distribution';
 
 /**
  * Suivi de la distribution dans l'application mobile : l'admin entreprise suit
@@ -90,3 +90,35 @@ export type TrackQuery = z.infer<typeof TrackQuery>;
 export const TrackPoint = z.object({ lat: z.number(), lng: z.number(), recordedAt: IsoDateTime, speedKmh: z.number().nullable() });
 export const RouteTrack = z.object({ routeId: Uuid, points: z.array(TrackPoint) });
 export type RouteTrack = z.infer<typeof RouteTrack>;
+
+// ------------------------------------------------------------------ clôtures (app mobile)
+
+/** TO_VALIDATE : clôtures envoyées à valider ; DONE : validées (7 derniers jours) ; ALL : les deux. */
+export const ClosingsQuery = z.strictObject({ status: z.enum(['TO_VALIDATE', 'DONE', 'ALL']).default('ALL') });
+export type ClosingsQuery = z.infer<typeof ClosingsQuery>;
+
+/** Une clôture de tournée vue par l'admin ou le chef de magasin. */
+export const FollowedClosing = z.object({
+  routeId: Uuid,
+  number: z.string(),
+  plannedDate: IsoDate,
+  branchName: z.string(),
+  distributorName: z.string(),
+  vehiclePlate: z.string(),
+  status: z.enum(['SUBMITTED', 'VALIDATED']),
+  cashExpected: MoneyString,
+  cashDeclared: MoneyString,
+  cashDifference: z.string(),
+  submittedByName: z.string().nullable(),
+  validatedByName: z.string().nullable(),
+  doneStops: z.number().int(),
+  stopCount: z.number().int(),
+  articles: z.number().int().describe('Articles du rapprochement de stock'),
+});
+export type FollowedClosing = z.infer<typeof FollowedClosing>;
+export const FollowedClosings = z.object({ items: z.array(FollowedClosing) });
+export type FollowedClosings = z.infer<typeof FollowedClosings>;
+
+/** Valider une clôture depuis le mobile : même règle que l'ERP (autre personne, motif). */
+export const ValidateClosingBody = ValidateReconciliationBody;
+export type ValidateClosingBody = z.infer<typeof ValidateClosingBody>;

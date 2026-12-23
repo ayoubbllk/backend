@@ -141,6 +141,57 @@ export class Supervision {
     });
   }
 
+  // ------------------------------------------------------------------ clôtures
+
+  /** Clôtures des tournées suivies : à valider (tous les jours) et validées des 7 derniers jours. */
+  async closings(ctx: RequestContext, query: S.ClosingsQuery): Promise<S.FollowedClosings> {
+    const wanted = query.status ?? 'ALL';
+    const ids = await this.uow.read(ctx, async (db) =>
+      (
+        await sql<{ id: string }>`
+          SELECT r.id FROM distribution.routes r
+          WHERE (${wanted !== 'DONE'} AND r.status = 'SUBMITTED')
+             OR (${wanted !== 'TO_VALIDATE'} AND r.status = 'RECONCILED' AND r.planned_date >= current_date - 7)
+          ORDER BY (r.status = 'SUBMITTED') DESC, r.planned_date DESC, r.number DESC
+          LIMIT 100`.execute(db)
+      ).rows.map((r) => r.id),
+    );
+    const items: S.FollowedClosing[] = [];
+    for (const id of ids) {
+      // Même périmètre que le détail : l'admin voit tout, le chef ses sites.
+      const d = await this.followedRoute(ctx, id).catch((e: unknown) => {
+        if (e instanceof AppError && e.code === 'NOT_FOUND') return null;
+        throw e;
+      });
+      const r = d?.reconciliation;
+      if (!d || !r) continue;
+      items.push({
+        routeId: d.id,
+        number: d.number,
+        plannedDate: d.plannedDate,
+        branchName: d.branchName,
+        distributorName: d.distributorName,
+        vehiclePlate: d.vehiclePlate,
+        status: d.status === 'RECONCILED' ? 'VALIDATED' : 'SUBMITTED',
+        cashExpected: r.cashExpected,
+        cashDeclared: r.cashDeclared,
+        cashDifference: r.cashDifference,
+        submittedByName: r.submittedByName,
+        validatedByName: r.validatedByName,
+        doneStops: d.doneStops,
+        stopCount: d.stopCount,
+        articles: r.lines.length,
+      });
+    }
+    return { items };
+  }
+
+  /** Valide une clôture suivie (rapprochement de l'ERP : autre personne, motif obligatoire). */
+  async validateClosing(ctx: RequestContext, id: string, body: S.ValidateClosingBody): Promise<S.FollowedRouteDetail> {
+    await this.followedRoute(ctx, id);
+    return this.routes.validate(ctx, id, body);
+  }
+
   // ------------------------------------------------------------------ chefs de magasin
 
   supervisors(ctx: RequestContext): Promise<S.SupervisorList> {

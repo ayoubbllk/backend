@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IsoDate, Uuid } from './common';
+import { IsoDate, IsoDateTime, Uuid } from './common';
 import { RouteDetail, RouteSummary } from './distribution';
 
 /**
@@ -66,3 +66,27 @@ export type AddSupervisorSiteBody = z.infer<typeof AddSupervisorSiteBody>;
 
 export const SupervisorSiteParams = z.strictObject({ id: Uuid, assignmentId: Uuid });
 export type SupervisorSiteParams = z.infer<typeof SupervisorSiteParams>;
+
+// ------------------------------------------------------------------ suivi GPS en direct (app mobile)
+
+/** Où sont les camions maintenant : une ligne par tournée du jour suivie, avec sa dernière position. */
+export const LiveRoute = z.object({
+  id: Uuid,
+  number: z.string(),
+  status: z.string(),
+  distributorName: z.string(),
+  vehiclePlate: z.string(),
+  doneStops: z.number().int(),
+  stopCount: z.number().int(),
+  lastPosition: RouteDetail.shape.lastPosition,
+});
+export type LiveRoute = z.infer<typeof LiveRoute>;
+export const LiveRoutes = z.object({ date: IsoDate, items: z.array(LiveRoute) });
+export type LiveRoutes = z.infer<typeof LiveRoutes>;
+
+/** Trajet d'une tournée : les points GPS dans l'ordre ; `since` pour ne recevoir que les nouveaux. */
+export const TrackQuery = z.strictObject({ since: IsoDateTime.optional() });
+export type TrackQuery = z.infer<typeof TrackQuery>;
+export const TrackPoint = z.object({ lat: z.number(), lng: z.number(), recordedAt: IsoDateTime, speedKmh: z.number().nullable() });
+export const RouteTrack = z.object({ routeId: Uuid, points: z.array(TrackPoint) });
+export type RouteTrack = z.infer<typeof RouteTrack>;

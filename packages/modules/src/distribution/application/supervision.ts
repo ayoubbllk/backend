@@ -98,6 +98,49 @@ export class Supervision {
     });
   }
 
+  // ------------------------------------------------------------------ GPS en direct
+
+  /** Les tournées du jour suivies (même périmètre que `followedRoutes`) avec leur dernière position. */
+  async liveRoutes(ctx: RequestContext): Promise<S.LiveRoutes> {
+    const { date, items } = await this.followedRoutes(ctx, {});
+    const live = items.filter((r) => r.status === 'IN_PROGRESS' || r.status === 'SUBMITTED' || r.status === 'LOADED');
+    const details = await Promise.all(live.map((r) => this.followedRoute(ctx, r.id)));
+    return {
+      date,
+      items: details.map((d) => ({
+        id: d.id,
+        number: d.number,
+        status: d.status,
+        distributorName: d.distributorName,
+        vehiclePlate: d.vehiclePlate,
+        doneStops: d.doneStops,
+        stopCount: d.stopCount,
+        lastPosition: d.lastPosition,
+      })),
+    };
+  }
+
+  /** Trajet GPS d'une tournée suivie, dans l'ordre (au plus 5 000 points). */
+  async routeTrack(ctx: RequestContext, id: string, query: S.TrackQuery): Promise<S.RouteTrack> {
+    await this.followedRoute(ctx, id); // même contrôle de périmètre que le détail
+    return this.uow.read(ctx, async (db) => {
+      const rows = await sql<{ lat: number; lng: number; recorded_at: Date; speed_kmh: number | null }>`
+        SELECT ST_Y(position::geometry) AS lat, ST_X(position::geometry) AS lng, recorded_at, speed_kmh
+        FROM tracking.gps_positions
+        WHERE route_id = ${id}::uuid AND (${query.since ?? null}::timestamptz IS NULL OR recorded_at > ${query.since ?? null}::timestamptz)
+        ORDER BY recorded_at LIMIT 5000`.execute(db);
+      return {
+        routeId: id,
+        points: rows.rows.map((r) => ({
+          lat: Number(r.lat),
+          lng: Number(r.lng),
+          recordedAt: new Date(r.recorded_at).toISOString(),
+          speedKmh: r.speed_kmh === null ? null : Number(r.speed_kmh),
+        })),
+      };
+    });
+  }
+
   // ------------------------------------------------------------------ chefs de magasin
 
   supervisors(ctx: RequestContext): Promise<S.SupervisorList> {

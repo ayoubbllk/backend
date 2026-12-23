@@ -39,6 +39,23 @@ export class MobileSupervisionController {
     return this.supervision.followedRoute(ctx, params.id);
   }
 
+  @Get('live')
+  @RequirePermission('distribution.read')
+  @RoutePriority('P2')
+  // Carte en direct : où sont les camions des tournées du jour.
+  @Doc({ summary: 'Tournées du jour avec la dernière position GPS de chaque camion', response: S.LiveRoutes })
+  live(@Ctx() ctx: RequestContext): Promise<S.LiveRoutes> {
+    return this.supervision.liveRoutes(ctx);
+  }
+
+  @Get('routes/:id/track')
+  @RequirePermission('distribution.read')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Trajet GPS d’une tournée suivie (points dans l’ordre)', response: S.RouteTrack })
+  track(@Ctx() ctx: RequestContext, @ZParams(IdParam) params: { id: string }, @ZQuery(S.TrackQuery) query: S.TrackQuery): Promise<S.RouteTrack> {
+    return this.supervision.routeTrack(ctx, params.id, query);
+  }
+
   @Get('supervisors')
   @RequirePermission('supervisors.manage')
   @RoutePriority('P3')

@@ -282,7 +282,19 @@ export class DistributorDay {
     const stops = await db
       .selectFrom('distribution.route_stops as s')
       .leftJoin('sales.customers as c', 'c.id', 's.customer_id')
-      .leftJoin('sales.customer_addresses as a', 'a.id', 's.address_id')
+      // Adresse de l'arrêt, sinon l'adresse par défaut du client (visites).
+      .leftJoin('sales.customer_addresses as a', (join) =>
+        join.on((eb) =>
+          eb.or([
+            eb('a.id', '=', eb.ref('s.address_id')),
+            eb.and([
+              eb('s.address_id', 'is', null),
+              eb('a.customer_id', '=', eb.ref('s.customer_id')),
+              eb('a.is_default', '=', true),
+            ]),
+          ]),
+        ),
+      )
       .select([
         's.id',
         's.seq',

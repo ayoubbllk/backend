@@ -1,8 +1,11 @@
-import { Controller, HttpCode, Post } from '@nestjs/common';
+import { Controller, HttpCode, Post, Put } from '@nestjs/common';
 import type { RequestContext } from '@erp/kernel';
 import { z } from 'zod';
-import { ApiSurface, Ctx, Doc, RoutePriority } from '../../platform';
+import { ApiSurface, Ctx, Doc, RoutePriority, ZBody } from '../../platform';
 import { RouteNotifications } from '../application/route-notifications';
+import { RoutePush } from '../application/route-push';
+
+const pushTokenSchema = z.object({ token: z.string().min(1).max(4096).nullable() });
 
 /**
  * L'application mobile appelle cette route avant de lire sa boîte de réception
@@ -20,5 +23,24 @@ export class MobileRouteNotificationsController {
   @Doc({ summary: 'Crée mes notifications de tournée manquantes', response: z.object({ created: z.number().int() }) })
   sync(@Ctx() ctx: RequestContext): Promise<{ created: number }> {
     return this.notes.sync(ctx);
+  }
+}
+
+/**
+ * Jeton Firebase du téléphone (notifications push, application fermée). L'app
+ * l'envoie à chaque ouverture et quand Firebase le renouvelle ; `null` à la
+ * déconnexion pour ne plus rien recevoir sur cet appareil.
+ */
+@ApiSurface('MOBILE')
+@Controller('mobile/v1/devices')
+export class MobilePushTokenController {
+  constructor(private readonly push: RoutePush) {}
+
+  @Put('push-token')
+  @HttpCode(204)
+  @RoutePriority('P2')
+  @Doc({ summary: 'Enregistre le jeton push (Firebase) de ce téléphone' })
+  async save(@Ctx() ctx: RequestContext, @ZBody(pushTokenSchema) body: z.infer<typeof pushTokenSchema>): Promise<void> {
+    await this.push.savePushToken(ctx, body.token);
   }
 }

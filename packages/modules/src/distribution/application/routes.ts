@@ -70,7 +70,7 @@ export class Routes {
       if (body.plannedDate < new Date().toISOString().slice(0, 10)) throw new AppError('BUSINESS_RULE_VIOLATED', 'Une tournée se planifie aujourd’hui ou plus tard');
       const busy = await sql<{ number: string; vehicle: boolean }>`
         SELECT number, vehicle_id = ${vehicle.id}::uuid AS vehicle FROM distribution.routes
-        WHERE planned_date = ${body.plannedDate}::date AND status IN ('PLANNED', 'LOADED', 'IN_PROGRESS') AND (vehicle_id = ${vehicle.id}::uuid OR distributor_id = ${distributor.id}::uuid) LIMIT 1`.execute(tx.db);
+        WHERE planned_date = ${body.plannedDate}::date AND status <> 'CANCELLED' AND (vehicle_id = ${vehicle.id}::uuid OR distributor_id = ${distributor.id}::uuid) LIMIT 1`.execute(tx.db);
       if (busy.rows[0]) throw new AppError('CONFLICT', `${busy.rows[0].vehicle ? 'Véhicule' : 'Distributeur'} déjà affecté à la tournée ${busy.rows[0].number} ce jour-là`);
       const branch = await tx.db.selectFrom('core.branches').select('code').where('id', '=', vehicle.branch_id).executeTakeFirstOrThrow();
       const number = await this.numbering.next(tx, 'ROUTE', branch.code);

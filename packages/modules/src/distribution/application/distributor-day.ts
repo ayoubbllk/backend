@@ -46,7 +46,9 @@ export class DistributorDay {
         .where('distributor_id', '=', distributorId)
         .where('planned_date', '=', TODAY)
         .where('status', '<>', 'CANCELLED')
-        .orderBy('id')
+        // Plusieurs tournées le même jour : la tournée active d'abord, sinon la plus récente.
+        .orderBy(sql`(status IN ('SUBMITTED', 'RECONCILED'))`)
+        .orderBy('id', 'desc')
         .executeTakeFirst();
       if (!route) throw notFound('route');
       return this.view(db, route.id);
@@ -175,7 +177,8 @@ export class DistributorDay {
         .where('r.distributor_id', '=', distributorId)
         .where('r.planned_date', '=', TODAY)
         .where('r.status', '<>', 'CANCELLED')
-        .orderBy('r.id')
+        .orderBy(sql`(r.status IN ('SUBMITTED', 'RECONCILED'))`)
+        .orderBy('r.id', 'desc')
         .executeTakeFirst();
       if (!vehicle) throw notFound('route');
       const rows = await db

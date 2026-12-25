@@ -362,6 +362,8 @@ export const CustomerAddress = z.object({
   addressLine: z.string(),
   phone: z.string().nullable(),
   isDefault: z.boolean(),
+  /** Point GPS de l'adresse (choisi sur la carte de l'ERP), pour l'itinéraire du distributeur. */
+  location: z.object({ lat: z.number(), lng: z.number() }).nullable().optional(),
 });
 export type CustomerAddress = z.infer<typeof CustomerAddress>;
 
@@ -372,6 +374,8 @@ export const CreateAddressBody = z.strictObject({
   addressLine: z.string().trim().min(3).max(300),
   phone: z.string().regex(/^\+\d{8,15}$/).optional(),
   isDefault: z.boolean().default(false),
+  /** Point GPS facultatif (carte de l'ERP). */
+  location: z.strictObject({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
 });
 export type CreateAddressBody = z.infer<typeof CreateAddressBody>;
 export const AddressParam = z.strictObject({ id: Uuid, childId: Uuid });

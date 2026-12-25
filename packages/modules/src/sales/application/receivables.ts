@@ -314,11 +314,21 @@ export class Receivables {
       const rows = await db
         .selectFrom('sales.customer_addresses')
         .select(['id', 'label', 'wilaya_code', 'commune', 'address_line', 'phone', 'is_default'])
+        .select([sql<number | null>`ST_Y(geo::geometry)`.as('lat'), sql<number | null>`ST_X(geo::geometry)`.as('lng')])
         .where('customer_id', '=', customerId)
         .orderBy('is_default', 'desc')
         .orderBy('created_at')
         .execute();
-      return rows.map((r) => ({ id: r.id, label: r.label, wilayaCode: r.wilaya_code, commune: r.commune, addressLine: r.address_line, phone: r.phone, isDefault: r.is_default }));
+      return rows.map((r) => ({
+        id: r.id,
+        label: r.label,
+        wilayaCode: r.wilaya_code,
+        commune: r.commune,
+        addressLine: r.address_line,
+        phone: r.phone,
+        isDefault: r.is_default,
+        location: r.lat !== null && r.lng !== null ? { lat: Number(r.lat), lng: Number(r.lng) } : null,
+      }));
     });
   }
 
@@ -339,6 +349,7 @@ export class Receivables {
             address_line: body.addressLine,
             phone: body.phone ?? null,
             is_default: body.isDefault,
+            geo: body.location ? sql<string>`ST_SetSRID(ST_MakePoint(${body.location.lng}, ${body.location.lat}), 4326)::geography` : null,
           })
           .execute();
       })

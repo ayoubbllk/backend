@@ -172,6 +172,7 @@ export const AddStopBody = z
     customerId: Uuid.optional(),
     orderId: Uuid.optional().describe('Commande confirmée à livrer (type DELIVERY)'),
     plannedTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+    addressId: Uuid.optional().describe('Adresse du client pour cet arrêt (sinon son adresse par défaut)'),
   })
   .refine((b) => b.type !== 'DELIVERY' || !!b.orderId, { message: 'Une livraison porte une commande', path: ['orderId'] })
   .refine((b) => b.type === 'DELIVERY' || !!b.customerId, { message: 'Client obligatoire', path: ['customerId'] });

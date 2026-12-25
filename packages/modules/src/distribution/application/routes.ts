@@ -100,6 +100,12 @@ export class Routes {
         const snapshot = order.shipping_snapshot as { addressId?: string } | null;
         addressId = snapshot?.addressId ?? null;
       }
+      // Visite / enlèvement : adresse choisie pour cet arrêt (doit être une adresse du client).
+      if (body.type !== 'DELIVERY' && body.addressId) {
+        const own = await tx.db.selectFrom('sales.customer_addresses').select('id').where('id', '=', body.addressId).where('customer_id', '=', customerId!).executeTakeFirst();
+        if (!own) throw new AppError('INVALID_REFERENCE', 'Adresse inconnue pour ce client', { field: 'addressId' });
+        addressId = own.id;
+      }
       const next = await sql<{ seq: number }>`SELECT coalesce(max(seq), 0)::int + 1 AS seq FROM distribution.route_stops WHERE route_id = ${id}::uuid`.execute(tx.db);
       const stop = await tx.db
         .insertInto('distribution.route_stops')

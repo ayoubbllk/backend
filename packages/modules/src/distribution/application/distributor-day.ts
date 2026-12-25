@@ -98,6 +98,11 @@ export class DistributorDay {
           throw new AppError('INVALID_TRANSITION', 'Confirmer ou déclarer en échec les livraisons de l’arrêt', { pendingDeliveries: pending });
         }
       } else {
+        // Une vente a déjà été faite à cet arrêt : la visite a réussi, pas d'échec possible.
+        const sold = await tx.db.selectFrom('distribution.field_sales').select('order_id').where('stop_id', '=', stopId).executeTakeFirst();
+        if (sold) {
+          throw new AppError('BUSINESS_RULE_VIOLATED', 'Une vente a été faite à cet arrêt : terminez la visite au lieu de déclarer un échec', { orderId: sold.order_id });
+        }
         // Échec ou report : les commandes non remises reviennent « prêtes » pour une autre tournée.
         await this.deliveries.failPending(tx, stopId, body.failureReason ?? 'SKIPPED');
       }
@@ -318,6 +323,15 @@ export class DistributorDay {
       .orderBy('s.seq')
       .execute();
     const deliveries = await this.stopDeliveries(db, routeId);
+    // Ventes directes par arrêt : une visite avec vente ne peut plus être déclarée en échec.
+    const salesRows = await db
+      .selectFrom('distribution.field_sales')
+      .select(['stop_id', sql<number>`count(*)::int`.as('n')])
+      .where('route_id', '=', routeId)
+      .where('stop_id', 'is not', null)
+      .groupBy('stop_id')
+      .execute();
+    const salesByStop = new Map(salesRows.map((r) => [r.stop_id!, Number(r.n)]));
     return {
       id: route.id,
       number: route.number,
@@ -346,6 +360,7 @@ export class DistributorDay {
             }
           : null,
         deliveries: deliveries.get(s.id) ?? [],
+        salesCount: salesByStop.get(s.id) ?? 0,
       })),
     };
   }

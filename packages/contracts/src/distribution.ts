@@ -268,6 +268,7 @@ export const RouteStop = z.object({
     .object({ line: z.string(), commune: z.string(), wilayaCode: z.number().int(), phone: z.string().nullable(), location: GeoPoint.nullable() })
     .nullable(),
   deliveries: z.array(StopDelivery).describe('Commandes à livrer à cet arrêt (vide pour une visite)'),
+  salesCount: z.number().int().optional().describe('Ventes directes faites à cet arrêt (> 0 : échec impossible)'),
 });
 export type RouteStop = z.infer<typeof RouteStop>;
 

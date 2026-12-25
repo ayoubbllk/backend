@@ -94,6 +94,10 @@ export class FieldSales {
       const distributor = await distributorOf(tx.db, ctx);
       const route = await routeInProgress(tx.db, distributor.id);
       const stop = body.stopId ? await stopOfRoute(tx.db, route.id, body.stopId) : null;
+      // Arrêt déclaré en échec (ou reporté) : plus de vente possible à cet arrêt.
+      if (stop && (stop.status === 'FAILED' || stop.status === 'SKIPPED')) {
+        throw new AppError('BUSINESS_RULE_VIOLATED', 'Arrêt déclaré en échec : la vente n’est plus possible', { stopStatus: stop.status });
+      }
       const customerId = body.customerId ?? stop?.customer_id ?? null;
       const customer = customerId ? await this.sales.customerForSale(tx, customerId) : null;
 

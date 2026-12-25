@@ -52,8 +52,18 @@ export const NextStop = z.object({
 });
 export type NextStop = z.infer<typeof NextStop>;
 
+export const StopPoint = z.object({
+  stopId: Uuid,
+  seq: z.number().int(),
+  status: z.enum(['PENDING', 'ARRIVED', 'DONE', 'SKIPPED', 'FAILED']),
+  customerName: z.string().nullable(),
+  location: z.object({ lat: z.number(), lng: z.number() }),
+});
+export type StopPoint = z.infer<typeof StopPoint>;
+
 export const FollowedRouteDetail = RouteDetail.extend({
   nextStop: NextStop.nullable().optional().describe('Prochain client à visiter (arrêt en cours ou premier à faire) ; null : plus rien à faire'),
+  stopPoints: z.array(StopPoint).optional().describe('Arrêts placés sur la carte (adresse avec point GPS), dans l’ordre'),
 });
 export type FollowedRouteDetail = z.infer<typeof FollowedRouteDetail>;
 

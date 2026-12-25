@@ -90,12 +90,37 @@ export class Supervision {
     const scope = followScope(ctx);
     return this.uow.read(ctx, async (db) => {
       const detail = await this.routes.detail({ db }, id);
-      if (scope.companyWide || scope.branches.includes(detail.branchId)) return detail;
+      const withNext = async () => ({ ...detail, nextStop: await this.nextStop(db, id) });
+      if (scope.companyWide || scope.branches.includes(detail.branchId)) return withNext();
       const sites = await this.sitesIn(db, scope);
       const loaded = (await this.loadedFrom(db, [id])).get(id) ?? [];
       if (!loaded.some((l) => sites.some((s) => s.id === l.siteId))) throw notFound('route');
-      return detail;
+      return withNext();
     });
+  }
+
+  /** Prochain client : l'arrêt en cours, sinon le premier à faire ; adresse de l'arrêt, sinon celle du client. */
+  private async nextStop(db: Db, routeId: string): Promise<S.NextStop | null> {
+    const row = (
+      await sql<{ id: string; seq: number; customer_name: string | null; address: string | null; lat: number | null; lng: number | null }>`
+        SELECT s.id, s.seq, c.display_name AS customer_name,
+               CASE WHEN a.id IS NULL THEN NULL ELSE concat_ws(', ', a.address_line, a.commune) END AS address,
+               ST_Y(a.geo::geometry) AS lat, ST_X(a.geo::geometry) AS lng
+        FROM distribution.route_stops s
+        LEFT JOIN sales.customers c ON c.id = s.customer_id
+        LEFT JOIN sales.customer_addresses a
+          ON a.id = s.address_id OR (s.address_id IS NULL AND a.customer_id = s.customer_id AND a.is_default)
+        WHERE s.route_id = ${routeId}::uuid AND s.status IN ('ARRIVED', 'PENDING')
+        ORDER BY (s.status = 'ARRIVED') DESC, s.seq LIMIT 1`.execute(db)
+    ).rows[0];
+    if (!row) return null;
+    return {
+      stopId: row.id,
+      seq: row.seq,
+      customerName: row.customer_name,
+      address: row.address,
+      location: row.lat === null || row.lng === null ? null : { lat: Number(row.lat), lng: Number(row.lng) },
+    };
   }
 
   // ------------------------------------------------------------------ GPS en direct

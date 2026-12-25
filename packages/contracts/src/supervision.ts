@@ -43,7 +43,18 @@ export type FollowedRoute = z.infer<typeof FollowedRoute>;
 export const FollowedRoutes = z.object({ date: IsoDate, items: z.array(FollowedRoute) });
 export type FollowedRoutes = z.infer<typeof FollowedRoutes>;
 
-export const FollowedRouteDetail = RouteDetail;
+export const NextStop = z.object({
+  stopId: Uuid,
+  seq: z.number().int(),
+  customerName: z.string().nullable(),
+  address: z.string().nullable(),
+  location: z.object({ lat: z.number(), lng: z.number() }).nullable().describe('Point GPS de l’adresse (null : adresse pas placée sur la carte)'),
+});
+export type NextStop = z.infer<typeof NextStop>;
+
+export const FollowedRouteDetail = RouteDetail.extend({
+  nextStop: NextStop.nullable().optional().describe('Prochain client à visiter (arrêt en cours ou premier à faire) ; null : plus rien à faire'),
+});
 export type FollowedRouteDetail = z.infer<typeof FollowedRouteDetail>;
 
 export const SupervisorSite = FollowedSite.extend({ assignmentId: Uuid });

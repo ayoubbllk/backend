@@ -38,6 +38,9 @@ export class RouteNotifications {
     if (ctx.grants.hasAnywhere('distribution.read')) notes.push(...(await this.forSupervisor(ctx)));
     if (!notes.length) return { created: 0 };
     return this.uow.run(ctx, {}, async (tx) => {
+      // L'app, l'écran des notifications et la boucle push du serveur appellent
+      // sync en même temps : un verrou par compte évite les doublons.
+      await sql`SELECT pg_advisory_xact_lock(hashtext('route-notifications'), hashtext(${userId}))`.execute(tx.db);
       let created = 0;
       for (const n of notes) {
         const r = await sql`

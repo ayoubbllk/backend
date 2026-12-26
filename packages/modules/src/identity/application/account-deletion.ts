@@ -1,3 +1,4 @@
+import { unlink } from 'node:fs/promises';
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { Auth } from '@erp/contracts';
@@ -23,7 +24,8 @@ export function deletedEmail(userId: string): string {
 export function deletionBlockByRoles(roleCodes: readonly string[]): Auth.AccountDeletionBlockReason | null {
   const others = roleCodes.filter((r) => r !== 'CUSTOMER');
   if (others.length === 0) return null;
-  return others.every((r) => r === 'ARTISAN') ? 'ARTISAN_ACCOUNT' : 'STAFF_ACCOUNT';
+  // Artisan seul : son profil est effacé avec le compte (ArtisanAccounts.close).
+  return others.every((r) => r === 'ARTISAN') ? null : 'STAFF_ACCOUNT';
 }
 
 /**
@@ -64,6 +66,7 @@ export class AccountDeletion {
     if (!user || user.status !== 'ACTIVE' || !passwordOk) throw new AppError('INVALID_CREDENTIALS');
 
     const provisioner = this.accounts();
+    let artisanFiles: string[] = [];
     const sessionIds = await this.uow.run(ctx, { reason: 'Suppression du compte à la demande de son titulaire' }, async (tx) => {
       const roles = await tx.db
         .selectFrom('core.user_role_assignments as ura')
@@ -74,9 +77,11 @@ export class AccountDeletion {
         .execute();
       const blocked = deletionBlockByRoles(roles.map((r) => r.code));
       if (blocked) throw new AppError('ACCOUNT_DELETION_BLOCKED', undefined, { reason: blocked });
-      // Demande « Devenir artisan » envoyée, même pas encore validée (rôle CUSTOMER seul).
-      if (await this.artisans()?.hasProfile(tx, userId)) {
-        throw new AppError('ACCOUNT_DELETION_BLOCKED', undefined, { reason: 'ARTISAN_ACCOUNT' });
+      // Profil artisan (même en attente) : effacé avec le compte ; refus si un travail est en cours.
+      const artisans = this.artisans();
+      if (await artisans?.hasProfile(tx, userId)) {
+        if (!artisans?.close) throw new AppError('ACCOUNT_DELETION_BLOCKED', undefined, { reason: 'ARTISAN_ACCOUNT' });
+        artisanFiles = await artisans.close(tx, userId);
       }
 
       // Refus possible (commande en cours, solde non nul) : avant toute modification.
@@ -121,6 +126,8 @@ export class AccountDeletion {
     // Les jetons d'accès encore valides sont refusés tout de suite.
     await this.revocations.revoke(sessionIds);
     await this.cache.del(limitKey);
+    // Justificatifs de l'artisan (pièce d'identité…) : effacés du disque.
+    await Promise.all(artisanFiles.map((path) => unlink(path).catch(() => undefined)));
   }
 
   /** Port fourni par le module de la boutique (identity ne dépend pas d'ecommerce). */

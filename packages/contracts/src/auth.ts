@@ -132,7 +132,8 @@ export const AccountDeletionBlockReason = z.enum([
   'OPEN_ORDERS', // commande en cours : attendre la livraison ou l'annuler
   'BALANCE_NOT_ZERO', // le client doit de l'argent ou a un avoir
   'STAFF_ACCOUNT', // compte du personnel : c'est l'administrateur qui le désactive
-  'ARTISAN_ACCOUNT', // artisan (demande envoyée ou validée) : la suppression du profil artisan n'est pas encore branchée
+  'ARTISAN_ACCOUNT', // ancien refus (module artisan absent) : profil artisan non effacé
+  'ARTISAN_ACTIVE_JOBS', // artisan avec un travail en cours : le terminer ou se désister d'abord
 ]);
 export type AccountDeletionBlockReason = z.infer<typeof AccountDeletionBlockReason>;
 

@@ -45,4 +45,11 @@ export const ARTISAN_ACCOUNTS = Symbol('ARTISAN_ACCOUNTS');
 
 export interface ArtisanAccounts {
   hasProfile(tx: TxContext, userId: string): Promise<boolean>;
+  /**
+   * Suppression du compte d'un artisan (exigée par Apple et Google) : profil
+   * retiré de l'annuaire et anonymisé, justificatifs effacés. Refus
+   * ACCOUNT_DELETION_BLOCKED (ARTISAN_ACTIVE_JOBS) si un travail est en cours.
+   * Rend les chemins des fichiers à effacer du disque après la transaction.
+   */
+  close?(tx: TxContext, userId: string): Promise<string[]>;
 }

@@ -1,3 +1,4 @@
+import { join, resolve } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import type { Artisan } from '@erp/contracts';
 import { AppError, newId, type RequestContext, requireUserId } from '@erp/kernel';
@@ -158,6 +159,49 @@ export class ArtisanApplications implements ArtisanAccounts {
   async hasProfile(tx: TxContext, userId: string): Promise<boolean> {
     const row = await tx.db.selectFrom('artisan.artisan_profiles').select('id').where('user_id', '=', userId).executeTakeFirst();
     return row !== undefined;
+  }
+
+  /**
+   * Suppression du compte par l'artisan : refusée tant qu'un travail est en
+   * cours ; sinon les invitations en attente sont refusées, le profil sort de
+   * l'annuaire (validé → SUSPENDED, en attente → REJECTED, transitions
+   * permises par la base) sans nom ni présentation, et les justificatifs et
+   * réalisations sont effacés. Les avis et l'historique des travaux restent,
+   * sans désigner personne.
+   */
+  async close(tx: TxContext, userId: string): Promise<string[]> {
+    const db = tx.db;
+    const p = (await sql<{ id: string }>`SELECT id FROM artisan.artisan_profiles WHERE user_id = ${userId}::uuid FOR UPDATE`.execute(db)).rows[0];
+    if (!p) return [];
+    const busy = (
+      await sql<{ n: number }>`
+        SELECT (SELECT count(*) FROM artisan.jobs WHERE artisan_id = ${p.id}::uuid AND status IN ('WAITING', 'IN_PROGRESS', 'TO_VALIDATE'))
+             + (SELECT count(*) FROM artisan.request_artisans ra JOIN artisan.service_requests r ON r.id = ra.request_id
+                 WHERE ra.artisan_id = ${p.id}::uuid AND ra.status = 'SELECTED' AND r.status = 'ACCEPTED') AS n`.execute(db)
+    ).rows[0];
+    if (Number(busy?.n ?? 0) > 0) throw new AppError('ACCOUNT_DELETION_BLOCKED', undefined, { reason: 'ARTISAN_ACTIVE_JOBS' });
+    await sql`
+      UPDATE artisan.request_artisans ra SET status = 'DECLINED'
+      FROM artisan.service_requests r
+      WHERE r.id = ra.request_id AND r.status = 'OPEN' AND ra.artisan_id = ${p.id}::uuid
+        AND ra.status IN ('INVITED', 'VIEWED', 'ACCEPTED', 'QUOTED')`.execute(db);
+    const docs = (
+      await sql<{ attachment_id: string; s3_key: string }>`
+        SELECT d.attachment_id, a.s3_key FROM artisan.artisan_documents d
+        JOIN core.attachments a ON a.id = d.attachment_id
+        WHERE d.artisan_id = ${p.id}::uuid`.execute(db)
+    ).rows;
+    await sql`DELETE FROM artisan.artisan_documents WHERE artisan_id = ${p.id}::uuid`.execute(db);
+    for (const d of docs) await sql`DELETE FROM core.attachments WHERE id = ${d.attachment_id}::uuid`.execute(db);
+    await sql`DELETE FROM artisan.portfolio_items WHERE artisan_id = ${p.id}::uuid`.execute(db);
+    await sql`
+      UPDATE artisan.artisan_profiles
+      SET status = CASE status WHEN 'VERIFIED' THEN 'SUSPENDED' WHEN 'PENDING' THEN 'REJECTED' ELSE status END,
+          business_name = 'Artisan supprimé', bio = NULL, other_trade = NULL,
+          review_note = 'Compte supprimé à la demande de l’artisan'
+      WHERE id = ${p.id}::uuid`.execute(db);
+    const root = resolve(process.env.FILE_STORAGE_DIR ?? join(process.cwd(), 'storage'));
+    return docs.map((d) => join(root, d.s3_key));
   }
 
   private async profileById(db: Db, id: string): Promise<ProfileRow> {

@@ -131,7 +131,7 @@ describe('suppression du compte', () => {
     expect(deletionBlockByRoles([])).toBeNull();
     expect(deletionBlockByRoles(['CUSTOMER', 'DISTRIBUTOR'])).toBe('STAFF_ACCOUNT');
     expect(deletionBlockByRoles(['COMPANY_ADMIN'])).toBe('STAFF_ACCOUNT');
-    expect(deletionBlockByRoles(['CUSTOMER', 'ARTISAN'])).toBe('ARTISAN_ACCOUNT');
+    expect(deletionBlockByRoles(['CUSTOMER', 'ARTISAN'])).toBeNull();
   });
 
   it('l’adresse de remplacement est unique et jamais délivrable', () => {

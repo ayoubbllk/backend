@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ARTISAN_ACCOUNTS } from '../platform';
 import { SalesModule } from '../sales';
 import { ArtisanApplications } from './application/artisan-applications';
+import { MarketplaceNotifications } from './application/marketplace-notifications';
 import { ArtisanDocuments } from './application/artisan-documents';
 import { ArtisanJobs, RequestChats } from './application/artisan-jobs';
 import { ClientServiceRequests } from './application/client-requests';
@@ -22,7 +23,7 @@ import { ArtisanDirectoryController, ArtisanJobsController, ClientRequestsContro
 @Module({
   imports: [SalesModule],
   controllers: [ArtisanController, ShopArtisanController, ShopArtisanDocumentsController, ErpArtisanDocumentsController, ClientRequestsController, ErpRequestAttachmentsController, ArtisanJobsController, RequestChatsController, ErpRequestFollowUpController, ArtisanDirectoryController, DirectJobsController, ErpDirectJobsController],
-  providers: [Artisans, ServiceRequests, ArtisanApplications, ArtisanDocuments, ClientServiceRequests, ArtisanJobs, RequestChats, ArtisanDirectory, DirectJobs, { provide: ARTISAN_ACCOUNTS, useExisting: ArtisanApplications }],
+  providers: [Artisans, ServiceRequests, ArtisanApplications, ArtisanDocuments, ClientServiceRequests, ArtisanJobs, RequestChats, ArtisanDirectory, DirectJobs, MarketplaceNotifications, { provide: ARTISAN_ACCOUNTS, useExisting: ArtisanApplications }],
   exports: [ARTISAN_ACCOUNTS],
 })
 export class ArtisanModule {}

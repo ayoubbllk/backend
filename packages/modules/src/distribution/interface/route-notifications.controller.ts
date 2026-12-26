@@ -44,3 +44,21 @@ export class MobilePushTokenController {
     await this.push.savePushToken(ctx, body.token);
   }
 }
+
+/**
+ * Même chose pour les comptes client et artisan (session `shop/v1`) : leurs
+ * notifications (messages, demandes, travaux) arrivent aussi application fermée.
+ */
+@ApiSurface('WEB')
+@Controller('shop/v1/devices')
+export class ShopPushTokenController {
+  constructor(private readonly push: RoutePush) {}
+
+  @Put('push-token')
+  @HttpCode(204)
+  @RoutePriority('P2')
+  @Doc({ summary: 'Enregistre le jeton push (Firebase) de ce téléphone (client, artisan)' })
+  async save(@Ctx() ctx: RequestContext, @ZBody(pushTokenSchema) body: z.infer<typeof pushTokenSchema>): Promise<void> {
+    await this.push.savePushToken(ctx, body.token);
+  }
+}

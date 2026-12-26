@@ -16,7 +16,7 @@ import { RoadEta } from './application/road-eta';
 import { Supervision } from './application/supervision';
 import { DistributionController } from './interface/distribution.controller';
 import { MobileDistributionController } from './interface/distributor.controller';
-import { MobilePushTokenController, MobileRouteNotificationsController } from './interface/route-notifications.controller';
+import { MobilePushTokenController, MobileRouteNotificationsController, ShopPushTokenController } from './interface/route-notifications.controller';
 import { PushSender } from './application/push-sender';
 import { RoutePush } from './application/route-push';
 import { MobileSupervisionController } from './interface/supervision.controller';
@@ -28,7 +28,7 @@ import { MobileSupervisionController } from './interface/supervision.controller'
  */
 @Module({
   imports: [PricingModule, InventoryModule, FinanceModule, SalesModule],
-  controllers: [DistributionController, MobileDistributionController, MobileSupervisionController, MobileRouteNotificationsController, MobilePushTokenController],
+  controllers: [DistributionController, MobileDistributionController, MobileSupervisionController, MobileRouteNotificationsController, MobilePushTokenController, ShopPushTokenController],
   providers: [Fleet, Routes, DistributionApi, DistributorDay, Deliveries, FieldSales, RouteReturns, RouteClosing, Supervision, RoadEta, RouteNotifications, PushSender, RoutePush],
   exports: [DistributionApi],
 })

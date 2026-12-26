@@ -13,6 +13,16 @@ type Db = Pick<TxContext, 'db'>['db'];
 /** Messages renvoyés par discussion (les plus récents). */
 const MESSAGES_PAGE = 200;
 
+/** Client bloqué ou désactivé dans l'ERP : plus de message ni d'action sur ses discussions. */
+export async function assertCustomerActive(db: Db, conversationId: string): Promise<void> {
+  const c = (await sql<{ status: string }>`
+    SELECT c.status FROM artisan.conversations cv
+    LEFT JOIN artisan.service_requests r ON r.id = cv.request_id
+    JOIN sales.customers c ON c.id = coalesce(r.customer_id, cv.customer_id)
+    WHERE cv.id = ${conversationId}::uuid`.execute(db)).rows[0];
+  if (c && c.status !== 'ACTIVE') throw new AppError('CUSTOMER_BLOCKED');
+}
+
 /** Profil artisan vérifié du compte connecté. */
 async function myArtisan(db: Db, userId: string): Promise<{ id: string }> {
   const p = (await sql<{ id: string; status: string }>`SELECT id, status FROM artisan.artisan_profiles WHERE user_id = ${userId}::uuid`.execute(db)).rows[0];
@@ -55,10 +65,11 @@ export class ArtisanJobs {
       if (r.status !== 'OPEN') throw new AppError('INVALID_TRANSITION', 'Le client a déjà confirmé un artisan ou la demande est close', { status: r.status });
       if (r.invitation !== 'INVITED' && r.invitation !== 'VIEWED') throw new AppError('INVALID_TRANSITION', 'Réponse déjà donnée', { status: r.invitation });
       await sql`UPDATE artisan.request_artisans SET status = 'ACCEPTED' WHERE request_id = ${id}::uuid AND artisan_id = ${artisanId}::uuid`.execute(db);
-      // Seul artisan en lice (« Choisir un artisan ») : il est retenu d'office, la discussion s'ouvre.
+      // Seul artisan demandé (« Choisir un artisan ») : il est retenu d'office, la discussion s'ouvre.
+      // Plusieurs artisans invités : c'est au client de choisir, même si les autres ont refusé.
       const others = await sql<{ n: number }>`
         SELECT count(*)::int AS n FROM artisan.request_artisans
-        WHERE request_id = ${id}::uuid AND artisan_id <> ${artisanId}::uuid AND status IN ('INVITED', 'VIEWED', 'ACCEPTED')`.execute(db);
+        WHERE request_id = ${id}::uuid AND artisan_id <> ${artisanId}::uuid`.execute(db);
       if (others.rows[0]!.n === 0) {
         await sql`UPDATE artisan.request_artisans SET status = 'SELECTED' WHERE request_id = ${id}::uuid AND artisan_id = ${artisanId}::uuid`.execute(db);
         await sql`UPDATE artisan.service_requests SET status = 'ACCEPTED', confirmed_at = now(), artisan_done_at = NULL WHERE id = ${id}::uuid`.execute(db);
@@ -241,6 +252,8 @@ export class RequestChats {
       const userId = requireUserId(tx.ctx);
       const c = await this.mine(tx.db, userId, id);
       if (!c.open) throw new AppError('BUSINESS_RULE_VIOLATED', c.request_id ? 'Discussion fermée : la demande est terminée ou confiée à un autre artisan' : 'Discussion fermée : cet artisan n’est plus disponible');
+      // Client bloqué dans l'ERP : plus aucun message, même dans une discussion déjà ouverte.
+      if (c.my_role === 'CLIENT') await assertCustomerActive(tx.db, id);
       const m = (await sql<{ id: string; sent_at: Date }>`
         INSERT INTO artisan.messages (conversation_id, sender_user_id, body) VALUES (${id}::uuid, ${userId}::uuid, ${body}) RETURNING id, sent_at`.execute(tx.db)).rows[0]!;
       await sql`UPDATE artisan.conversations SET updated_at = now() WHERE id = ${id}::uuid`.execute(tx.db);

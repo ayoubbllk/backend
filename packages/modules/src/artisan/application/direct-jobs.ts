@@ -6,7 +6,7 @@ import { MobileServices } from '@erp/contracts';
 import { AppError, newId, type RequestContext, requireUserId } from '@erp/kernel';
 import { sql } from 'kysely';
 import { notFound, type TxContext, UnitOfWork } from '../../platform';
-import { chatColumns, chatFrom, type ChatRow, type JobJson, jobSelect, toChat, toDirectJob } from './artisan-jobs';
+import { assertCustomerActive, chatColumns, chatFrom, type ChatRow, type JobJson, jobSelect, toChat, toDirectJob } from './artisan-jobs';
 import { numberOf, REQUEST_PHOTO_MAX_BYTES, sniff, storageRoot } from './client-requests';
 import { sweepDirectJobs } from './request-deadlines';
 
@@ -47,15 +47,20 @@ export class DirectJobs {
     return this.uow.run(ctx, { reason: 'Travail confié à un artisan' }, async (tx) => {
       const c = await this.direct(tx, conversationId, 'CLIENT');
       if (!c.chat.open) throw new AppError('BUSINESS_RULE_VIOLATED', 'Cet artisan n’est plus disponible');
+      await assertCustomerActive(tx.db, conversationId);
       const sp = (await sql<{ id: string; name_fr: string }>`
         SELECT s.id, s.name_fr FROM artisan.specialties s JOIN artisan.artisan_specialties x ON x.specialty_id = s.id AND x.artisan_id = ${c.chat.artisan_id}::uuid
         WHERE s.code = ${body.specialtyCode}`.execute(tx.db)).rows[0];
       if (!sp) throw new AppError('VALIDATION_FAILED', 'Choisissez un des métiers de cet artisan');
-      const active = (await sql<{ id: string; conversation_id: string; business_name: string }>`
-        SELECT j.id, j.conversation_id, p.business_name FROM artisan.jobs j JOIN artisan.artisan_profiles p ON p.id = j.artisan_id
+      const active = (await sql<{ id: string; conversation_id: string; business_name: string; status: Status }>`
+        SELECT j.id, j.conversation_id, p.business_name, j.status FROM artisan.jobs j JOIN artisan.artisan_profiles p ON p.id = j.artisan_id
         WHERE j.customer_id = ${c.customerId}::uuid AND j.status IN ('WAITING', 'IN_PROGRESS', 'TO_VALIDATE') FOR UPDATE OF j`.execute(tx.db)).rows[0];
       if (active) {
         if (active.conversation_id === conversationId) throw new AppError('BUSINESS_RULE_VIOLATED', 'Vous avez déjà confié un travail à cet artisan');
+        // Travail déclaré terminé : le client le valide (ou dit « pas encore ») avant de changer d'artisan.
+        if (active.status === 'TO_VALIDATE') {
+          throw new AppError('BUSINESS_RULE_VIOLATED', `${active.business_name} a terminé le travail : validez-le ou dites qu’il n’est pas fini avant de changer d’artisan`, { activeArtisan: active.business_name });
+        }
         if (!body.replaceReasonCode) {
           throw new AppError('BUSINESS_RULE_VIOLATED', `Vous avez déjà choisi ${active.business_name}. Donnez un motif pour changer d’artisan`, { activeArtisan: active.business_name });
         }
@@ -77,6 +82,12 @@ export class DirectJobs {
     const artisanSide = ['confirm', 'decline', 'withdraw', 'work-done'].includes(action);
     return this.uow.run(ctx, { reason: `Travail : ${action}` }, async (tx) => {
       const c = await this.direct(tx, conversationId, artisanSide ? 'ARTISAN' : 'CLIENT');
+      // Artisan suspendu : il peut encore refuser ou se désister, plus confirmer ni déclarer fini.
+      if (artisanSide && !c.chat.open && (action === 'confirm' || action === 'work-done')) {
+        throw new AppError('BUSINESS_RULE_VIOLATED', 'Compte artisan suspendu : action impossible');
+      }
+      // Client bloqué : il peut encore annuler, rien d'autre.
+      if (!artisanSide && action !== 'cancel') await assertCustomerActive(tx.db, conversationId);
       const job = (await sql<{ id: string; status: Status; rating: number | null; artisan_id: string }>`
         SELECT id, status, rating, artisan_id FROM artisan.jobs WHERE conversation_id = ${conversationId}::uuid
         ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE`.execute(tx.db)).rows[0];

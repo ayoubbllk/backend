@@ -42,6 +42,20 @@ export async function createApp(config: ApiConfig, logger: Logger): Promise<Nest
   // Fichiers envoyés tels quels (justificatifs artisan) : limite propre, plus haute que le JSON.
   fastify.addContentTypeParser(['image/jpeg', 'image/png', 'application/pdf'], { parseAs: 'buffer', bodyLimit: FILE_BODY_LIMIT_BYTES }, (_req, body, done) => done(null, body));
   fastify.addContentTypeParser('video/mp4', { parseAs: 'buffer', bodyLimit: VIDEO_BODY_LIMIT_BYTES }, (_req, body, done) => done(null, body));
+  // Un fichier (jusqu'à 50 Mo) est lu en mémoire avant la vérification de la
+  // session : sans session (ni jeton ni cookie), refus immédiat, sans lire le
+  // corps. La session elle-même est ensuite vérifiée par les gardes, comme avant.
+  fastify.addHook('onRequest', async (request, reply) => {
+    const type = String(request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+    if (!['image/jpeg', 'image/png', 'application/pdf', 'video/mp4'].includes(type)) return;
+    const bearer = /^Bearer\s+\S+/i.test(String(request.headers.authorization ?? ''));
+    if (bearer || request.headers.cookie) return;
+    await reply
+      .code(401)
+      .type('application/problem+json')
+      .header('connection', 'close')
+      .send({ type: 'about:blank', title: 'Session requise', status: 401, code: 'UNAUTHENTICATED' });
+  });
 
   // Trace W3C : prolongée depuis l'en-tête entrant ou créée ; portée par chaque log,
   // chaque écriture d'audit (app.request_id) et chaque événement outbox (traceparent).

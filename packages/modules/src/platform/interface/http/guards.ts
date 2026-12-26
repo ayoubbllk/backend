@@ -27,8 +27,8 @@ export class PriorityGuard implements CanActivate {
 
 /**
  * Limite de débit en fenêtre glissante (Redis), par IP ou par utilisateur.
- * Sans Redis, la limite n'est pas appliquée : la disponibilité de la vente passe
- * avant (les limites de Caddy et de l'anti-DDoS restent actives).
+ * Sans Redis, la limite est comptée en mémoire (par serveur) : la vente reste
+ * disponible et la connexion garde une limite d’essais.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -43,10 +43,31 @@ export class RateLimitGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<FastifyRequest>();
     const subject = rule.by === 'user' && request.ctx?.actor.kind === 'user' ? `u:${request.ctx.actor.userId}` : `ip:${request.ip}`;
     const route = `${context.getClass().name}.${context.getHandler().name}`;
-    const hits = await this.cache.slidingWindowHit(`rl:${route}:${subject}`, rule.windowSeconds);
-    if (hits !== null && hits > rule.points) {
+    const key = `rl:${route}:${subject}`;
+    // Redis indisponible : comptage en mémoire de ce serveur, pour que la
+    // connexion et les codes gardent une limite d'essais.
+    const hits = (await this.cache.slidingWindowHit(key, rule.windowSeconds)) ?? this.localHit(key, rule.windowSeconds);
+    if (hits > rule.points) {
       throw new AppError('RATE_LIMITED', undefined, { retryAfterSeconds: rule.windowSeconds });
     }
     return true;
+  }
+
+  private readonly local = new Map<string, number[]>();
+
+  /** Fenêtre glissante en mémoire (secours sans Redis), bornée en taille. */
+  private localHit(key: string, windowSeconds: number): number {
+    const now = Date.now();
+    const from = now - windowSeconds * 1000;
+    const hits = (this.local.get(key) ?? []).filter((t) => t > from);
+    hits.push(now);
+    this.local.set(key, hits);
+    if (this.local.size > 10_000) {
+      for (const [k, v] of this.local) {
+        if (!v.some((t) => t > from)) this.local.delete(k);
+      }
+      if (this.local.size > 10_000) this.local.clear();
+    }
+    return hits.length;
   }
 }

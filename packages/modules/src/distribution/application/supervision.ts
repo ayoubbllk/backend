@@ -4,6 +4,7 @@ import { AppError, Decimal, Money, type RequestContext, requireUserId, type Scop
 import { sql } from 'kysely';
 import { notFound, UnitOfWork } from '../../platform';
 import type { Db } from './route-access';
+import { RoadEta } from './road-eta';
 import { Routes } from './routes';
 
 /** Rôle mobile du chef de magasin (migration V037). */
@@ -45,6 +46,7 @@ export class Supervision {
   constructor(
     private readonly uow: UnitOfWork,
     private readonly routes: Routes,
+    private readonly road: RoadEta,
   ) {}
 
   // ------------------------------------------------------------------ suivi
@@ -156,6 +158,16 @@ export class Supervision {
         lastPosition: d.lastPosition,
       })),
     };
+  }
+
+  /** Temps d'arrivée par la route, de la dernière position du camion au prochain client. */
+  async routeEta(ctx: RequestContext, id: string): Promise<S.RouteEtaResponse> {
+    const d = await this.followedRoute(ctx, id); // même contrôle de périmètre que le détail
+    const from = d.lastPosition;
+    const next = d.nextStop;
+    if (!from || !next?.location) return { eta: null };
+    const drive = await this.road.drive({ lat: from.lat, lng: from.lng }, next.location);
+    return { eta: drive ? { stopId: next.stopId, ...drive } : null };
   }
 
   /** Trajet GPS d'une tournée suivie, dans l'ordre (au plus 5 000 points). */

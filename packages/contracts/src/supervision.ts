@@ -112,6 +112,19 @@ export const TrackPoint = z.object({ lat: z.number(), lng: z.number(), recordedA
 export const RouteTrack = z.object({ routeId: Uuid, points: z.array(TrackPoint) });
 export type RouteTrack = z.infer<typeof RouteTrack>;
 
+/** Temps d'arrivée par la route du camion au prochain client. */
+export const RouteEta = z.object({
+  stopId: Uuid,
+  traffic: z.boolean().describe('true : temps avec la circulation en direct ; false : temps sans circulation'),
+  meters: z.number(),
+  seconds: z.number().int(),
+  trafficDelaySeconds: z.number().int().nullable().describe('Retard dû aux bouchons (circulation en direct seulement)'),
+  points: z.array(z.object({ lat: z.number(), lng: z.number() })),
+});
+export type RouteEta = z.infer<typeof RouteEta>;
+export const RouteEtaResponse = z.object({ eta: RouteEta.nullable().describe('null : pas encore de position GPS, ou prochain client pas placé sur la carte') });
+export type RouteEtaResponse = z.infer<typeof RouteEtaResponse>;
+
 // ------------------------------------------------------------------ clôtures (app mobile)
 
 /** TO_VALIDATE : clôtures envoyées à valider ; DONE : validées (7 derniers jours) ; ALL : les deux. */

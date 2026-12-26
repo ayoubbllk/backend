@@ -56,6 +56,15 @@ export class MobileSupervisionController {
     return this.supervision.routeTrack(ctx, params.id, query);
   }
 
+  @Get('routes/:id/eta')
+  @RequirePermission('distribution.read')
+  @RoutePriority('P2')
+  // Circulation en direct avec TOMTOM_API_KEY (offre gratuite), sinon OSRM sans circulation.
+  @Doc({ summary: 'Temps d’arrivée du camion au prochain client, par la route', response: S.RouteEtaResponse })
+  eta(@Ctx() ctx: RequestContext, @ZParams(IdParam) params: { id: string }): Promise<S.RouteEtaResponse> {
+    return this.supervision.routeEta(ctx, params.id);
+  }
+
   @Get('closings')
   @RequirePermission('distribution.read')
   @RoutePriority('P2')

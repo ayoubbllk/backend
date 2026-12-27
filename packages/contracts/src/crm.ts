@@ -140,3 +140,26 @@ export const CustomerRelation = z.object({
   consents: z.array(Consent),
 });
 export type CustomerRelation = z.infer<typeof CustomerRelation>;
+
+// ------------------------------------------------------------ réclamation envoyée par le client (application mobile)
+
+export const ClientComplaintReason = z.enum(['MISSING_ITEM', 'DAMAGED', 'WRONG_ITEM', 'LATE', 'DELIVERY', 'PAYMENT', 'OTHER']);
+export type ClientComplaintReason = z.infer<typeof ClientComplaintReason>;
+export const CreateClientComplaintBody = z.strictObject({
+  orderId: Uuid.optional().describe('Commande concernée (une des miennes)'),
+  reason: ClientComplaintReason,
+  message: z.string().trim().min(10).max(1000),
+});
+export type CreateClientComplaintBody = z.infer<typeof CreateClientComplaintBody>;
+export const ClientComplaint = z.object({
+  id: Uuid,
+  orderId: Uuid.nullable(),
+  orderNumber: z.string().nullable(),
+  reason: ClientComplaintReason,
+  message: z.string(),
+  status: ComplaintStatus,
+  createdAt: IsoDateTime,
+  resolvedAt: IsoDateTime.nullable(),
+  history: z.array(z.object({ at: IsoDateTime, status: ComplaintStatus })),
+});
+export type ClientComplaint = z.infer<typeof ClientComplaint>;

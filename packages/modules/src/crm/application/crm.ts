@@ -5,6 +5,7 @@ import { sql } from 'kysely';
 import { NotificationApi } from '../../notification';
 import { decodeCursor, encodeCursor, likePattern, notFound, type TxContext, UnitOfWork } from '../../platform';
 import { SalesApi } from '../../sales';
+import { notifyComplaintClient } from './client-complaints';
 
 type Db = Pick<TxContext, 'db'>['db'];
 type ComplaintStatus = Crm.Complaint['status'];
@@ -243,6 +244,7 @@ export class CrmService {
           assigned_to = CASE WHEN ${status} = 'IN_PROGRESS' THEN coalesce(assigned_to, ${me}::uuid) ELSE assigned_to END
         WHERE id = ${id}::uuid`.execute(tx.db);
       await trace(tx, id, status, reason);
+      await notifyComplaintClient(tx, this.notifications, id, status);
       return this.complaintDetail(tx.db, id);
     });
   }

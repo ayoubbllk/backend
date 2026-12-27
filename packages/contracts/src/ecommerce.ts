@@ -344,3 +344,7 @@ export const CartRow = z.object({
   lastActivity: IsoDateTime,
 });
 export const SweepCartsBody = z.strictObject({ idleDays: z.number().int().min(1).max(90) });
+
+/** Langue de l'application mobile : celle des notifications envoyées au client (push, dans l'app, e-mail). */
+export const AccountLanguageBody = z.strictObject({ locale: z.enum(['fr', 'ar']) });
+export type AccountLanguageBody = z.infer<typeof AccountLanguageBody>;

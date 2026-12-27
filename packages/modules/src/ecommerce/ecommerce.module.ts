@@ -15,6 +15,7 @@ import { EcommerceAdminController } from './interface/ecommerce-admin.controller
 import { ShopController } from './interface/shop.controller';
 import { MobileCheckout } from './application/mobile-checkout';
 import { MobileShopController } from './interface/mobile-shop.controller';
+import { AccountLanguage, AccountLanguageController } from './interface/account-language.controller';
 
 /** Boutique (paniers, checkout) et son administration : commandes en ligne, expéditions, tarifs, paiements, avis, paniers. */
 @Module({})
@@ -23,7 +24,7 @@ export class EcommerceModule {
     return {
       module: EcommerceModule,
       imports: [CatalogModule, PricingModule, InventoryModule, SalesModule],
-      controllers: [ShopController, EcommerceAdminController, MobileShopController],
+      controllers: [ShopController, EcommerceAdminController, MobileShopController, AccountLanguageController],
       providers: [
         { provide: ECOMMERCE_OPTIONS, useValue: options },
         ShopContext,
@@ -33,6 +34,7 @@ export class EcommerceModule {
         ShopAdmin,
         ShopQueries,
         MobileCheckout,
+        AccountLanguage,
         // Port de l'inscription en ligne (identity le résout à l'exécution)
         { provide: ACCOUNT_PROVISIONER, useClass: ShopAccountProvisioner },
       ],

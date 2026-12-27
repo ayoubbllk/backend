@@ -40,17 +40,35 @@ export class DistributorDay {
   today(ctx: RequestContext): Promise<Distribution.MyRoute> {
     return this.uow.read(ctx, async (db) => {
       const distributorId = await this.distributorId(db, ctx);
-      const route = await db
-        .selectFrom('distribution.routes')
-        .select('id')
-        .where('distributor_id', '=', distributorId)
-        .where('planned_date', '=', TODAY)
-        .where('status', '<>', 'CANCELLED')
-        .orderBy('id')
-        .executeTakeFirst();
+      const route =
+        (await this.unfinished(db, distributorId)) ??
+        (await db
+          .selectFrom('distribution.routes')
+          .select('id')
+          .where('distributor_id', '=', distributorId)
+          .where('planned_date', '=', TODAY)
+          .where('status', '<>', 'CANCELLED')
+          .orderBy('id')
+          .executeTakeFirst());
       if (!route) throw notFound('route');
       return this.view(db, route.id);
     });
+  }
+
+  /**
+   * Tournée démarrée un jour passé et pas encore terminée : elle reste la tournée
+   * du distributeur (après minuit aussi) jusqu'à ce qu'il la termine.
+   */
+  private unfinished(db: Db, distributorId: string): Promise<{ id: string } | undefined> {
+    return db
+      .selectFrom('distribution.routes')
+      .select('id')
+      .where('distributor_id', '=', distributorId)
+      .where('status', '=', 'IN_PROGRESS')
+      .where('planned_date', '<', TODAY)
+      .orderBy('planned_date')
+      .orderBy('id')
+      .executeTakeFirst();
   }
 
   route(ctx: RequestContext, routeId: string): Promise<Distribution.MyRoute> {
@@ -173,12 +191,14 @@ export class DistributorDay {
   vehicleStock(ctx: RequestContext): Promise<Distribution.VehicleStockLine[]> {
     return this.uow.read(ctx, async (db) => {
       const distributorId = await this.distributorId(db, ctx);
+      const open = await this.unfinished(db, distributorId);
       const vehicle = await db
         .selectFrom('distribution.routes as r')
         .innerJoin('distribution.vehicles as v', 'v.id', 'r.vehicle_id')
         .select('v.stock_location_id')
         .where('r.distributor_id', '=', distributorId)
-        .where('r.planned_date', '=', TODAY)
+        .$if(!!open, (q) => q.where('r.id', '=', open!.id))
+        .$if(!open, (q) => q.where('r.planned_date', '=', TODAY))
         .where('r.status', '<>', 'CANCELLED')
         .orderBy('r.id')
         .executeTakeFirst();

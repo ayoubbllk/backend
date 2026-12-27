@@ -81,7 +81,16 @@ export class FieldSales {
         available: Quantity.of(r.free).toString(),
         units: units.flatMap((u, i) =>
           u.variant_id === r.variant_id
-            ? [{ productUnitId: u.id, unitCode: u.code, factor: Quantity.of(u.factor).toString(), unitPrice: prices[i]?.unitPrice.toString() ?? null }]
+            ? [
+                {
+                  productUnitId: u.id,
+                  unitCode: u.code,
+                  factor: Quantity.of(u.factor).toString(),
+                  unitPrice: prices[i]?.unitPrice.toString() ?? null,
+                  taxRate: prices[i]?.taxRate,
+                  pricesIncludeTax: prices[i]?.pricesIncludeTax,
+                },
+              ]
             : [],
         ),
       }));

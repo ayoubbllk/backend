@@ -406,6 +406,8 @@ export const SaleOfferLine = z.object({
       unitCode: z.string(),
       factor: z.string().describe('Nombre d’unités de base dans cette unité'),
       unitPrice: MoneyString.nullable().describe('Prix pour ce client ; null si aucun tarif'),
+      taxRate: z.string().optional().describe('Taux de TVA en pourcentage, ex. "19.00"'),
+      pricesIncludeTax: z.boolean().optional().describe('false : unitPrice est HT (tarif pro), la TVA s’ajoute au total à encaisser'),
     }),
   ),
 });

@@ -18,6 +18,7 @@ export const FollowedSite = z.object({
   name: z.string(),
   branchId: Uuid,
   branchName: z.string(),
+  wilayaCode: z.number().int().nullable().optional().describe('Wilaya de l’agence (carte centrée dessus sans camion)'),
 });
 export type FollowedSite = z.infer<typeof FollowedSite>;
 

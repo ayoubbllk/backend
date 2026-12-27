@@ -25,6 +25,7 @@ interface SiteRow {
   name: string;
   branch_id: string;
   branch_name: string;
+  wilaya_code: number | null;
 }
 
 const site = (r: SiteRow): S.FollowedSite => ({
@@ -34,6 +35,7 @@ const site = (r: SiteRow): S.FollowedSite => ({
   name: r.name,
   branchId: r.branch_id,
   branchName: r.branch_name,
+  wilayaCode: r.wilaya_code,
 });
 
 /**
@@ -459,10 +461,10 @@ export class Supervision {
 
   private async allSites(db: Db): Promise<SiteRow[]> {
     const rows = await sql<SiteRow>`
-      SELECT s.id, 'STORE' AS kind, s.code, s.name, s.branch_id, b.name AS branch_name
+      SELECT s.id, 'STORE' AS kind, s.code, s.name, s.branch_id, b.name AS branch_name, b.wilaya_code::int AS wilaya_code
       FROM core.stores s JOIN core.branches b ON b.id = s.branch_id WHERE s.status = 'ACTIVE'
       UNION ALL
-      SELECT w.id, 'WAREHOUSE', w.code, w.name, w.branch_id, b.name
+      SELECT w.id, 'WAREHOUSE', w.code, w.name, w.branch_id, b.name, b.wilaya_code::int
       FROM core.warehouses w JOIN core.branches b ON b.id = w.branch_id WHERE w.status = 'ACTIVE'
       ORDER BY 6, 3`.execute(db);
     return rows.rows;

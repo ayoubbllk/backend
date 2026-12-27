@@ -11,6 +11,8 @@ interface Note {
   readonly title: string;
   readonly body: string;
   readonly link: string;
+  /** Envoyée une fois par clé (ex. : un rappel par jour) au lieu d'une fois par tournée. */
+  readonly key?: string;
 }
 
 const da = (v: string | number) => `${Math.round(Number(v)).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} DA`;
@@ -46,10 +48,11 @@ export class RouteNotifications {
         const r = await sql`
           INSERT INTO notification.notifications (user_id, type, title, body, data)
           SELECT ${userId}::uuid, ${n.type}, ${n.title}, ${n.body},
-                 ${JSON.stringify({ routeId: n.routeId, link: n.link })}::jsonb
+                 ${JSON.stringify({ routeId: n.routeId, link: n.link, ...(n.key ? { key: n.key } : {}) })}::jsonb
           WHERE NOT EXISTS (SELECT 1 FROM notification.notifications
                             WHERE user_id = ${userId}::uuid AND type = ${n.type}
-                              AND data->>'routeId' = ${n.routeId})`.execute(tx.db);
+                              AND data->>'routeId' = ${n.routeId}
+                              AND coalesce(data->>'key', '') = ${n.key ?? ''})`.execute(tx.db);
         created += Number(r.numAffectedRows ?? 0);
       }
       return { created };
@@ -88,6 +91,24 @@ export class RouteNotifications {
           link: '/distributeur/cloture',
         });
       }
+    }
+    // Tournée d'un jour passé encore en cours : rappel chaque jour jusqu'à la clôture.
+    const late = await sql<{ id: string; number: string; day: string; today: string }>`
+      SELECT r.id, r.number, to_char(r.planned_date, 'DD/MM/YYYY') AS day,
+             (now() AT TIME ZONE 'Africa/Algiers')::date::text AS today
+      FROM distribution.routes r
+      WHERE r.distributor_id = distribution.distributor_of_user(${userId}::uuid)
+        AND r.status = 'IN_PROGRESS'
+        AND r.planned_date < (now() AT TIME ZONE 'Africa/Algiers')::date`.execute(db);
+    for (const r of late.rows) {
+      out.push({
+        type: 'distribution.route.unfinished',
+        routeId: r.id,
+        key: r.today,
+        title: 'Tournée pas terminée',
+        body: `${r.number} du ${r.day} n'est pas clôturée. Terminez-la et envoyez la clôture pour passer à la tournée d'aujourd'hui.`,
+        link: '/distributeur/tournee',
+      });
     }
     return out;
   }

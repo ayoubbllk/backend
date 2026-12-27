@@ -279,6 +279,11 @@ export type ShopCategory = z.infer<typeof ShopCategory>;
 
 export const ShopProductParams = z.strictObject({ slug: Slug });
 
+/** Scan d'un code-barres dans l'application : retrouve le produit publié (code-barres, sinon SKU). */
+export const ShopBarcodeParams = z.strictObject({ code: z.string().trim().regex(/^[0-9A-Za-z._-]{2,64}$/, 'Code-barres invalide') });
+export const ShopBarcodeMatch = z.object({ productId: Uuid, slug: z.string(), name: z.string() });
+export type ShopBarcodeMatch = z.infer<typeof ShopBarcodeMatch>;
+
 /** Fiche produit : chaque variante liste ses unités de vente (productUnitId à envoyer au panier). */
 export const ShopProductDetail = z.object({
   productId: Uuid,

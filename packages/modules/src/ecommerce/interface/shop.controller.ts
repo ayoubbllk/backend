@@ -66,6 +66,20 @@ export class ShopController {
   }
 
   @Public()
+  @Get('barcodes/:code')
+  @RoutePriority('P3')
+  @Doc({ summary: 'Produit publié correspondant à un code-barres scanné (ou à un SKU)', response: Catalog.ShopBarcodeMatch })
+  async productByBarcode(
+    @Req() request: FastifyRequest,
+    @ZParams(Catalog.ShopBarcodeParams) params: { code: string },
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<Catalog.ShopBarcodeMatch> {
+    const match = await this.catalog.findShopProductByBarcode(this.shop.visitor(request.trace, preferredLocale(request)), params.code);
+    void reply.header('cache-control', PUBLIC_CACHE).header('vary', 'accept-language');
+    return match;
+  }
+
+  @Public()
   @Get('shipping-rates')
   @RoutePriority('P3')
   @Doc({ summary: 'Modes et frais de livraison pour une wilaya', response: z.array(Ecommerce.ShopShippingRate) })

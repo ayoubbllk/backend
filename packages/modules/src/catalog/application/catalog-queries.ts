@@ -119,6 +119,31 @@ export class CatalogQueries {
    * Fiche produit publique. Chaque variante active expose ses unités de vente :
    * le client envoie ensuite (variantId, productUnitId) au panier.
    */
+  /** Code-barres (ou SKU) scanné dans l'application → produit publié de la boutique. */
+  findShopProductByBarcode(ctx: RequestContext, code: string): Promise<Catalog.ShopBarcodeMatch> {
+    return this.uow.read(ctx, async (db) => {
+      const row = await db
+        .selectFrom('catalog.product_variants as v')
+        .innerJoin('catalog.products as p', 'p.id', 'v.product_id')
+        .innerJoin('catalog.categories as c', 'c.id', 'p.category_id')
+        .leftJoin('catalog.product_translations as t', (join) => join.onRef('t.product_id', '=', 'p.id').on('t.locale', '=', ctx.locale))
+        .leftJoin('catalog.product_translations as tf', (join) => join.onRef('tf.product_id', '=', 'p.id').on('tf.locale', '=', 'fr'))
+        .select(['p.id as productId', 'p.slug', sql<string>`coalesce(t.name, tf.name, p.code)`.as('name')])
+        .where((eb) =>
+          eb.or([
+            eb.exists(eb.selectFrom('catalog.product_barcodes as b').select('b.id').whereRef('b.variant_id', '=', 'v.id').where('b.barcode', '=', code)),
+            eb(sql`upper(v.sku)`, '=', code.toUpperCase()),
+          ]),
+        )
+        .where('v.status', '=', 'ACTIVE')
+        .where('p.is_published', '=', true)
+        .where('c.is_published', '=', true)
+        .executeTakeFirst();
+      if (!row) throw notFound('product');
+      return row;
+    });
+  }
+
   getShopProduct(ctx: RequestContext, slug: string): Promise<Catalog.ShopProductDetail> {
     return this.uow.read(ctx, async (db) => {
       const product = await db

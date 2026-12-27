@@ -82,7 +82,9 @@ export class Supervision {
       const ids = rows.rows.map((r) => r.id);
       if (!ids.length) return { date, items: [] };
       const loaded = await this.loadedFrom(db, ids);
-      const details = await Promise.all(ids.map((id) => this.routes.detail({ db }, id)));
+      // Accès déjà vérifié (agence suivie ou chargement depuis un site du chef) : le détail
+      // est lu en entier, même si la caisse du livreur est rattachée à une autre agence.
+      const details = await this.withRouteAccess(db, () => Promise.all(ids.map((id) => this.routes.detail({ db }, id))));
       const items = details.map((d) => ({ ...pickSummary(d), loadedFrom: loaded.get(d.id) ?? [] }));
       return { date, items };
     });
@@ -91,14 +93,29 @@ export class Supervision {
   followedRoute(ctx: RequestContext, id: string): Promise<S.FollowedRouteDetail> {
     const scope = followScope(ctx);
     return this.uow.read(ctx, async (db) => {
-      const detail = await this.routes.detail({ db }, id);
-      const withNext = async () => ({ ...detail, nextStop: await this.nextStop(db, id), stopPoints: await this.stopPoints(db, id) });
-      if (scope.companyWide || scope.branches.includes(detail.branchId)) return withNext();
-      const sites = await this.sitesIn(db, scope);
-      const loaded = (await this.loadedFrom(db, [id])).get(id) ?? [];
-      if (!loaded.some((l) => sites.some((s) => s.id === l.siteId))) throw notFound('route');
-      return withNext();
+      const sites = scope.companyWide ? [] : await this.sitesIn(db, scope);
+      const loaded = scope.companyWide ? [] : ((await this.loadedFrom(db, [id])).get(id) ?? []);
+      const fromMySite = loaded.some((l) => sites.some((s) => s.id === l.siteId));
+      const read = () => this.routes.detail({ db }, id);
+      // Chargée depuis un site du chef : lue en entier (caisse du livreur d'une autre agence comprise).
+      const detail = fromMySite ? await this.withRouteAccess(db, read) : await read();
+      if (!scope.companyWide && !fromMySite && !scope.branches.includes(detail.branchId)) throw notFound('route');
+      return { ...detail, nextStop: await this.nextStop(db, id), stopPoints: await this.stopPoints(db, id) };
     });
+  }
+
+  /**
+   * Lecture d'une tournée dont l'accès est déjà vérifié : le périmètre d'agences de la
+   * transaction est élargi le temps du seul détail (que des lectures), puis remis tel quel.
+   */
+  private async withRouteAccess<T>(db: Db, work: () => Promise<T>): Promise<T> {
+    const before = (await sql<{ v: string | null }>`SELECT current_setting('app.branch_ids', true) AS v`.execute(db)).rows[0]?.v ?? '';
+    await sql`SELECT set_config('app.branch_ids', '*', true)`.execute(db);
+    try {
+      return await work();
+    } finally {
+      await sql`SELECT set_config('app.branch_ids', ${before}, true)`.execute(db);
+    }
   }
 
   /** Tous les arrêts dont l'adresse est placée sur la carte (adresse de l'arrêt, sinon celle du client). */

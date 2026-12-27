@@ -22,7 +22,7 @@ export class ClientComplaintsController {
   @Post()
   @RequirePermission('shop.order')
   @RoutePriority('P3')
-  @RateLimit({ points: 5, windowSeconds: 3600, by: 'user' })
+  @RateLimit({ points: 10, windowSeconds: 3600, by: 'user' })
   @Doc({ summary: 'Envoyer une réclamation (sur une de mes commandes ou générale)', response: Crm.ClientComplaint, status: 201 })
   create(@Ctx() ctx: RequestContext, @ZBody(Crm.CreateClientComplaintBody) body: Crm.CreateClientComplaintBody): Promise<Crm.ClientComplaint> {
     return this.complaints.create(ctx, body);

@@ -66,6 +66,15 @@ export class ErpCatalogAdminController {
     return this.admin.publish(ctx, p.id, body.published);
   }
 
+  @Delete('products/:id')
+  @HttpCode(204)
+  @RequirePermission('catalog.manage')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Supprimer un produit créé par erreur (refusé s’il a déjà servi : stock, commandes, achats)' })
+  deleteProduct(@Ctx() ctx: RequestContext, @ZParams(IdParam) p: { id: string }): Promise<void> {
+    return this.admin.deleteProduct(ctx, p.id);
+  }
+
   @Post('products/:id/variants')
   @RequirePermission('catalog.manage')
   @RoutePriority('P2')

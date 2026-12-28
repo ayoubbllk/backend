@@ -185,6 +185,49 @@ export class CatalogAdmin {
     });
   }
 
+  /**
+   * Suppression définitive d'un produit créé par erreur (ajout BigPod).
+   * Refusée dès que le produit a servi (stock, commandes, achats, retours, avis) :
+   * son historique reste, on le désactive à la place.
+   */
+  deleteProduct(ctx: RequestContext, id: string): Promise<void> {
+    assertAllowed(ctx, 'catalog.manage', {});
+    return this.uow.run(ctx, { reason: 'Suppression d’un produit créé par erreur' }, async (tx) => {
+      const p = await tx.db.selectFrom('catalog.products').select('id').where('id', '=', id).executeTakeFirst();
+      if (!p) throw notFound('product');
+      const variantIds = (await tx.db.selectFrom('catalog.product_variants').select('id').where('product_id', '=', id).execute()).map((v) => v.id);
+      const used = await sql<{ used: boolean }>`
+        select exists (select 1 from ecommerce.product_reviews where product_id = ${id})
+          or exists (select 1 from inventory.stock_balances where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from inventory.stock_movements where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from inventory.stock_reservations where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from inventory.stock_adjustment_lines where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from inventory.stock_count_lines where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from inventory.stock_transfer_lines where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from inventory.product_batches where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from sales.order_lines where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from sales.return_lines where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from purchasing.purchase_order_lines where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from purchasing.goods_receipt_lines where variant_id = any(${variantIds}::uuid[]))
+          or exists (select 1 from distribution.reconciliation_lines where variant_id = any(${variantIds}::uuid[])) as used`.execute(tx.db);
+      if (used.rows[0]?.used) {
+        throw new AppError('BUSINESS_RULE_VIOLATED', 'Ce produit a déjà servi (stock, commandes ou achats) : désactivez-le à la place');
+      }
+      if (variantIds.length) {
+        await tx.db.deleteFrom('ecommerce.cart_items').where('variant_id', 'in', variantIds).execute();
+        await tx.db.deleteFrom('ecommerce.wishlist_items').where('variant_id', 'in', variantIds).execute();
+        await tx.db.deleteFrom('catalog.price_list_items').where('variant_id', 'in', variantIds).execute();
+        await tx.db.deleteFrom('catalog.product_barcodes').where('variant_id', 'in', variantIds).execute();
+        await tx.db.deleteFrom('catalog.product_images').where('variant_id', 'in', variantIds).execute();
+        await tx.db.deleteFrom('catalog.product_units').where('variant_id', 'in', variantIds).execute();
+      }
+      await tx.db.deleteFrom('catalog.product_images').where('product_id', '=', id).execute();
+      await tx.db.deleteFrom('catalog.product_variants').where('product_id', '=', id).execute();
+      await tx.db.deleteFrom('catalog.product_translations').where('product_id', '=', id).execute();
+      await tx.db.deleteFrom('catalog.products').where('id', '=', id).execute();
+    });
+  }
+
   // ------------------------------------------------------------------ variantes, conditionnements, codes-barres
 
   addVariant(ctx: RequestContext, productId: string, body: Catalog.CreateVariantBody): Promise<Catalog.ProductDetail> {

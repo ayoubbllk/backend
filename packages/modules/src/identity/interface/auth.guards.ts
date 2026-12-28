@@ -32,6 +32,21 @@ function headerLocale(request: FastifyRequest): Locale | null {
  * session non révoquée, compte actif, puis construction du RequestContext
  * (utilisateur, société, agences autorisées, appareil, langue, trace).
  */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Agence choisie dans l'en-tête de l'ERP (ajout BigPod) : `x-branch-id` réduit le périmètre RLS
+ * à cette seule agence, si elle fait partie des droits du compte. Sinon le périmètre reste entier.
+ */
+function activeBranch(request: FastifyRequest, audience: Audience, scope: '*' | readonly string[]): '*' | readonly string[] {
+  if (audience !== 'ERP') return scope;
+  const header = request.headers['x-branch-id'];
+  if (typeof header !== 'string' || !UUID_RE.test(header)) return scope;
+  const id = header.toLowerCase();
+  if (scope === '*' || scope.includes(id)) return [id];
+  return scope;
+}
+
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
@@ -82,7 +97,7 @@ export class AuthGuard implements CanActivate {
       surface: dbSurface,
       locale: headerLocale(request) ?? state.locale,
       companyId: claims.cid,
-      branchIds: grants.rlsBranches(),
+      branchIds: activeBranch(request, audience, grants.rlsBranches()),
       grants,
     };
     request.ctx = ctx;

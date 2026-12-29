@@ -169,6 +169,8 @@ export class OnlineOrders {
       if (body.status === 'DELIVERED') {
         if (order.status !== 'OUT_FOR_DELIVERY') throw new AppError('INVALID_TRANSITION', 'Colis non expédié', { status: order.status });
         await this.sales.setOnlineOrderStatus(tx, order, 'DELIVERED');
+        // Le client est prévenu dans l'application (« Commande livrée »).
+        tx.outbox.publish('ecommerce.shipment.delivered', { orderId: order.id, customerId: order.customerId, number: order.number }, { aggregateId: shipmentId, branchId: order.branchId });
       }
       if (body.status === 'FAILED' && order.status === 'OUT_FOR_DELIVERY') await this.sales.setOnlineOrderStatus(tx, order, 'READY');
       if (body.status === 'RETURNED') {

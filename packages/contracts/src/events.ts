@@ -45,6 +45,8 @@ export interface EventCatalog {
   'artisan.tier.changed': { artisanId: string; customerId: string; tier: 'STANDARD' | 'PREMIUM' };
   'ecommerce.order.confirmed': { orderId: string; customerId: string; number: string };
   'ecommerce.shipment.shipped': { orderId: string; customerId: string; number: string; carrier: string | null; trackingNumber: string | null };
+  /** L'équipe a passé l'expédition à « Livrée » dans l'ERP : le client est prévenu. */
+  'ecommerce.shipment.delivered': { orderId: string; customerId: string; number: string };
 }
 
 export type EventType = keyof EventCatalog;
@@ -80,6 +82,7 @@ export const EVENT_VERSIONS: { readonly [K in EventType]: number } = {
   'artisan.tier.changed': 1,
   'ecommerce.order.confirmed': 1,
   'ecommerce.shipment.shipped': 1,
+  'ecommerce.shipment.delivered': 1,
 };
 
 /** Agrégat porteur de chaque événement (colonne core.outbox_events.aggregate_type). */
@@ -113,4 +116,5 @@ export const EVENT_AGGREGATES: { readonly [K in EventType]: string } = {
   'artisan.tier.changed': 'artisan',
   'ecommerce.order.confirmed': 'order',
   'ecommerce.shipment.shipped': 'shipment',
+  'ecommerce.shipment.delivered': 'shipment',
 };

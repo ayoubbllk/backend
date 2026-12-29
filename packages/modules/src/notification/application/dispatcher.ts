@@ -10,7 +10,8 @@ const CONSUMER = 'notifications.dispatch';
 export type DispatchedEvent =
   | EventEnvelope<'artisan.profile.verified', EventCatalog['artisan.profile.verified']>
   | EventEnvelope<'ecommerce.order.confirmed', EventCatalog['ecommerce.order.confirmed']>
-  | EventEnvelope<'ecommerce.shipment.shipped', EventCatalog['ecommerce.shipment.shipped']>;
+  | EventEnvelope<'ecommerce.shipment.shipped', EventCatalog['ecommerce.shipment.shipped']>
+  | EventEnvelope<'ecommerce.shipment.delivered', EventCatalog['ecommerce.shipment.delivered']>;
 
 /**
  * Consommateur d'événements (worker, file « notifications ») : prévient les clients et
@@ -43,6 +44,8 @@ export class NotificationDispatcher {
         await this.notifications.notify(tx, { userIds: await customerUsers(tx, event.data.customerId), code: 'artisan.verified', data: {}, channels: ['EMAIL'] });
       } else if (event.type === 'ecommerce.order.confirmed') {
         await this.notifications.notify(tx, { userIds: await customerUsers(tx, event.data.customerId), code: 'order.confirmed', data: { number: event.data.number }, channels: ['PUSH'] });
+      } else if (event.type === 'ecommerce.shipment.delivered') {
+        await this.notifications.notify(tx, { userIds: await customerUsers(tx, event.data.customerId), code: 'order.delivered', data: { number: event.data.number }, channels: ['PUSH'] });
       } else {
         await this.notifications.notify(tx, {
           userIds: await customerUsers(tx, event.data.customerId),

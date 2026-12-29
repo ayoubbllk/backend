@@ -27,4 +27,5 @@ export const SUBSCRIPTIONS: Partial<Record<EventType, readonly Subscription[]>> 
   'artisan.profile.verified': [{ consumer: 'notifications.dispatch', queue: 'notifications' }],
   'ecommerce.order.confirmed': [{ consumer: 'notifications.dispatch', queue: 'notifications' }],
   'ecommerce.shipment.shipped': [{ consumer: 'notifications.dispatch', queue: 'notifications' }],
+  'ecommerce.shipment.delivered': [{ consumer: 'notifications.dispatch', queue: 'notifications' }],
 };

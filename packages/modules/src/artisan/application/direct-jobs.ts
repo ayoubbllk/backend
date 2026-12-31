@@ -8,6 +8,7 @@ import { sql } from 'kysely';
 import { notFound, type TxContext, UnitOfWork } from '../../platform';
 import { assertCustomerActive, chatColumns, chatFrom, type ChatRow, type JobJson, jobSelect, toChat, toDirectJob } from './artisan-jobs';
 import { numberOf, REQUEST_PHOTO_MAX_BYTES, sniff, storageRoot } from './client-requests';
+import { reportGate } from './report-rules';
 import { sweepDirectJobs } from './request-deadlines';
 
 type Db = Pick<TxContext, 'db'>['db'];
@@ -153,6 +154,9 @@ export class DirectJobs {
         const m = (await sql`SELECT 1 FROM artisan.messages WHERE id = ${body.messageId}::uuid AND conversation_id = ${conversationId}::uuid`.execute(tx.db)).rows[0];
         if (!m) throw notFound('message');
       }
+      // Délai, un seul en attente, une seule fois pour la sécurité (report-rules.ts).
+      const added = await reportGate(tx.db, conversationId, c.userId, c.chat.my_role, body);
+      if (added) return { id: added };
       const r = (await sql<{ id: string }>`
         INSERT INTO artisan.job_reports (conversation_id, job_id, message_id, reporter_user_id, reporter_role, reason_code, reason_text)
         VALUES (${conversationId}::uuid,

@@ -233,6 +233,7 @@ export const ConversationSummary = z.object({
   clientChoseOther: z.boolean().describe('Côté artisan : le client a confirmé un autre artisan (discussion ouverte pour parler seulement)'),
   activeJobElsewhere: z.object({ conversationId: Uuid, artisanName: z.string(), status: z.string() }).nullable()
     .describe('Côté client : son travail actif avec un autre artisan (« Changer pour cet artisan ? »)'),
+  reporting: z.lazy(() => Reporting).optional().describe('État du bouton « Signaler » (discussions directes)'),
 });
 export type ConversationSummary = z.infer<typeof ConversationSummary>;
 
@@ -256,7 +257,16 @@ export const ClientJobReason = z.enum(['NO_ANSWER', 'TOO_EXPENSIVE', 'NOT_AVAILA
 /** Motifs de l'artisan (refuser / se désister). */
 export const ArtisanJobReason = z.enum(['NOT_AVAILABLE', 'TOO_FAR', 'OUT_OF_SKILLS', 'OTHER']);
 /** Motifs d'un signalement. */
-export const ReportReason = z.enum(['BAD_WORK', 'DELAY_ABSENCE', 'BEHAVIOUR', 'INAPPROPRIATE_MESSAGE', 'OTHER']);
+export const ReportReason = z.enum(['BAD_WORK', 'DELAY_ABSENCE', 'BEHAVIOUR', 'INAPPROPRIATE_MESSAGE', 'NON_PAYMENT', 'OTHER']);
+
+/** État du bouton « Signaler » pour le compte connecté (voir report-rules.ts). */
+export const Reporting = z.object({
+  work: z.enum(['NONE', 'OPEN', 'PENDING', 'CLOSED'])
+    .describe('NONE : aucun travail confirmé ; OPEN : signalement possible ; PENDING : un signalement attend (seulement une précision) ; CLOSED : délai de 30 jours passé'),
+  workUntil: IsoDateTime.nullable().describe('Fin du délai (30 jours après la fin du travail)'),
+  safetyDone: z.boolean().describe('Personne ou message déjà signalé (une seule fois)'),
+});
+export type Reporting = z.infer<typeof Reporting>;
 
 export const DirectJob = z.object({
   id: Uuid,

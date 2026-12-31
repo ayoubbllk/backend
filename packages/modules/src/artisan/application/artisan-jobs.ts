@@ -6,6 +6,7 @@ import { AppError, type RequestContext, requireUserId } from '@erp/kernel';
 import { sql } from 'kysely';
 import { notFound, type TxContext, UnitOfWork } from '../../platform';
 import { kindOf, numberOf, OWNER_TYPE, storageRoot } from './client-requests';
+import { type ReportingRow, reportingColumns, toReporting } from './report-rules';
 import { sweepDirectJobs } from './request-deadlines';
 
 type Db = Pick<TxContext, 'db'>['db'];
@@ -302,7 +303,8 @@ export const chatColumns = (userId: string) => sql`
   (cv.request_id IS NULL AND EXISTS (SELECT 1 FROM artisan.jobs o WHERE o.customer_id = c.id AND o.artisan_id <> p.id AND o.status IN ('IN_PROGRESS', 'TO_VALIDATE'))) AS client_chose_other,
   (SELECT json_build_object('conversationId', o.conversation_id, 'artisanName', op.business_name, 'status', o.status)
      FROM artisan.jobs o JOIN artisan.artisan_profiles op ON op.id = o.artisan_id
-    WHERE o.customer_id = c.id AND o.conversation_id <> cv.id AND o.status IN ('WAITING', 'IN_PROGRESS', 'TO_VALIDATE') LIMIT 1) AS active_elsewhere`;
+    WHERE o.customer_id = c.id AND o.conversation_id <> cv.id AND o.status IN ('WAITING', 'IN_PROGRESS', 'TO_VALIDATE') LIMIT 1) AS active_elsewhere,
+  ${reportingColumns(userId)}`;
 
 /** Un travail confié depuis une discussion directe (alias jb), pour row_to_json. */
 export const jobSelect = sql`
@@ -347,6 +349,8 @@ export interface ChatRow {
   active_elsewhere: { conversationId: string; artisanName: string; status: string } | null;
 }
 
+export type ChatRowWithReporting = ChatRow & ReportingRow;
+
 export const toChat = (c: ChatRow): MobileServices.ConversationSummary => ({
   id: c.id,
   requestId: c.request_id,
@@ -363,5 +367,6 @@ export const toChat = (c: ChatRow): MobileServices.ConversationSummary => ({
   job: c.job ? toDirectJob(c.job) : null,
   clientChoseOther: c.my_role === 'ARTISAN' && c.client_chose_other,
   activeJobElsewhere: c.my_role === 'CLIENT' ? c.active_elsewhere : null,
+  ...(c.request_id ? {} : { reporting: toReporting(c as ChatRowWithReporting) }),
 });
 

@@ -23,7 +23,10 @@ export type PushResult = 'sent' | 'invalid' | 'failed';
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
-const b64url = (v: string | Buffer) => Buffer.from(v).toString('base64url');
+const tagOf = (data: Readonly<Record<string, string>>): string | undefined =>
+  data.type === 'artisan.chat.message' && data.link ? data.link : data.id;
+
+const b64url =(v: string | Buffer) => Buffer.from(v).toString('base64url');
 
 /**
  * Envoi des notifications push par Firebase Cloud Messaging (API HTTP v1), sans
@@ -53,9 +56,11 @@ export class PushSender {
           data: message.data,
           android: {
             priority: 'HIGH',
-            notification: { channel_id: 'bp_alerts', icon: 'ic_stat_bigpod', color: '#FF660E', tag: message.data.id, sound: 'default' },
+            // Messages : une seule notification par discussion, remplacée à
+            // chaque message (comme Messenger) ; le reste, une par notification.
+            notification: { channel_id: 'bp_alerts', icon: 'ic_stat_bigpod', color: '#FF660E', tag: tagOf(message.data), sound: 'default' },
           },
-          apns: { payload: { aps: { sound: 'default' } } },
+          apns: { payload: { aps: { sound: 'default', ...(message.data.type === 'artisan.chat.message' && message.data.link ? { 'thread-id': message.data.link } : {}) } } },
         },
       }),
     });

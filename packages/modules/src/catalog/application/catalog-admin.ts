@@ -391,7 +391,49 @@ export class CatalogAdmin {
   units(ctx: RequestContext): Promise<Catalog.Unit[]> {
     return this.uow.read(ctx, async (db) => {
       const rows = await db.selectFrom('catalog.units').select(['id', 'code', 'name', 'kind', 'decimals']).orderBy('kind').orderBy('code').execute();
-      return rows.map((u) => ({ id: u.id, code: u.code, name: u.name, kind: u.kind, decimals: u.decimals }));
+      const usage = await sql<{ id: string; n: string }>`
+        SELECT u.id, (SELECT count(*) FROM catalog.product_units pu WHERE pu.unit_id = u.id)
+                   + (SELECT count(*) FROM catalog.products p WHERE p.base_unit_id = u.id) AS n
+        FROM catalog.units u`.execute(db);
+      const used = new Map(usage.rows.map((r) => [r.id, Number(r.n)]));
+      return rows.map((u) => ({ id: u.id, code: u.code, name: u.name, kind: u.kind, decimals: u.decimals, usage: used.get(u.id) ?? 0 }));
+    });
+  }
+
+  /** Nouvelle unité (Palette, Rouleau, Bidon…) : elle apparaît dans les listes « Unité ». */
+  createUnit(ctx: RequestContext, body: Catalog.CreateUnitBody): Promise<{ id: string }> {
+    assertAllowed(ctx, 'catalog.manage', {});
+    return this.uow.run(ctx, { reason: `Unité ${body.code}` }, async (tx) => {
+      const taken = await tx.db.selectFrom('catalog.units').select('id').where('code', '=', body.code).executeTakeFirst();
+      if (taken) throw new AppError('CONFLICT', `Le code ${body.code} existe déjà`);
+      const u = await tx.db
+        .insertInto('catalog.units')
+        .values({ code: body.code, name: body.name, kind: body.kind, decimals: body.decimals })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      return { id: u.id };
+    });
+  }
+
+  /** Renommer une unité (le code et le type restent : des quantités en dépendent). */
+  updateUnit(ctx: RequestContext, id: string, body: Catalog.UpdateUnitBody): Promise<void> {
+    assertAllowed(ctx, 'catalog.manage', {});
+    return this.uow.run(ctx, { reason: 'Modification d’une unité' }, async (tx) => {
+      const r = await tx.db.updateTable('catalog.units').set({ name: body.name }).where('id', '=', id).executeTakeFirst();
+      if (!r.numUpdatedRows) throw notFound('unit');
+    });
+  }
+
+  /** Supprimer une unité : seulement si aucun produit ni conditionnement ne l'utilise. */
+  deleteUnit(ctx: RequestContext, id: string): Promise<void> {
+    assertAllowed(ctx, 'catalog.manage', {});
+    return this.uow.run(ctx, { reason: 'Suppression d’une unité' }, async (tx) => {
+      const used = await sql<{ n: string }>`
+        SELECT (SELECT count(*) FROM catalog.product_units WHERE unit_id = ${id}::uuid)
+             + (SELECT count(*) FROM catalog.products WHERE base_unit_id = ${id}::uuid) AS n`.execute(tx.db);
+      if (Number(used.rows[0]?.n ?? 0) > 0) throw new AppError('BUSINESS_RULE_VIOLATED', 'Unité utilisée par des produits : elle ne peut pas être supprimée');
+      const r = await tx.db.deleteFrom('catalog.units').where('id', '=', id).executeTakeFirst();
+      if (!r.numDeletedRows) throw notFound('unit');
     });
   }
 

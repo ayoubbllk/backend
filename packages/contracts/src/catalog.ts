@@ -242,8 +242,28 @@ export type Brand = z.infer<typeof Brand>;
 export const CreateBrandBody = z.strictObject({ name: z.string().trim().min(2).max(120), slug: Slug });
 export type CreateBrandBody = z.infer<typeof CreateBrandBody>;
 
-export const Unit = z.object({ id: Uuid, code: z.string(), name: z.string(), kind: z.string(), decimals: z.number().int() });
+export const Unit = z.object({
+  id: Uuid,
+  code: z.string(),
+  name: z.string(),
+  kind: z.string(),
+  decimals: z.number().int(),
+  /** Produits et conditionnements qui l'utilisent (0 = supprimable). */
+  usage: z.number().int().optional(),
+});
 export type Unit = z.infer<typeof Unit>;
+
+/** Unité ajoutée par l'admin (Catalogue → Unités). */
+export const UnitKind = z.enum(['COUNT', 'WEIGHT', 'VOLUME', 'LENGTH']);
+export const CreateUnitBody = z.strictObject({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_]{1,10}$/, 'Code : 1 à 10 lettres, chiffres ou _'),
+  name: z.string().trim().min(2).max(60),
+  kind: UnitKind.default('COUNT'),
+  decimals: z.number().int().min(0).max(3).default(0),
+});
+export type CreateUnitBody = z.infer<typeof CreateUnitBody>;
+export const UpdateUnitBody = z.strictObject({ name: z.string().trim().min(2).max(60) });
+export type UpdateUnitBody = z.infer<typeof UpdateUnitBody>;
 
 /** Taux de TVA daté : un nouveau taux ouvre une période et clôt la précédente (aucun chevauchement en base). */
 export const TaxRate = z.object({

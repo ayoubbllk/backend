@@ -164,6 +164,32 @@ export class ErpCatalogAdminController {
     return this.admin.units(ctx);
   }
 
+  @Post('units')
+  @RequirePermission('catalog.manage')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Ajouter une unité (Palette, Rouleau, Bidon…)', response: Created, status: 201 })
+  createUnit(@Ctx() ctx: RequestContext, @ZBody(Catalog.CreateUnitBody) body: Catalog.CreateUnitBody): Promise<{ id: string }> {
+    return this.admin.createUnit(ctx, body);
+  }
+
+  @Patch('units/:id')
+  @HttpCode(204)
+  @RequirePermission('catalog.manage')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Renommer une unité' })
+  updateUnit(@Ctx() ctx: RequestContext, @ZParams(IdParam) p: { id: string }, @ZBody(Catalog.UpdateUnitBody) body: Catalog.UpdateUnitBody): Promise<void> {
+    return this.admin.updateUnit(ctx, p.id, body);
+  }
+
+  @Delete('units/:id')
+  @HttpCode(204)
+  @RequirePermission('catalog.manage')
+  @RoutePriority('P2')
+  @Doc({ summary: 'Supprimer une unité non utilisée' })
+  deleteUnit(@Ctx() ctx: RequestContext, @ZParams(IdParam) p: { id: string }): Promise<void> {
+    return this.admin.deleteUnit(ctx, p.id);
+  }
+
   @Get('tax-rates')
   @RequirePermission('catalog.read')
   @RoutePriority('P2')
